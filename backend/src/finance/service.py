@@ -395,10 +395,15 @@ class CurrencyService(BaseService[CurrencyModel, CurrencyCreate, CurrencyUpdate]
 
 
 async def _invalidate_analytics() -> None:
-    """Invalidate the analytics cache: Overview numbers depend on records and accounts."""
+    """Invalidate the analytics cache: Overview numbers depend on records and accounts.
+
+    The category tree is dropped too: it carries per-category record counts, so any
+    record change makes it stale.
+    """
     from ..cache import Cache
 
     await Cache.delete_scope("analytics")
+    await Cache.delete_scope("categories")
 
 
 async def _invalidate_categories() -> None:
@@ -760,7 +765,7 @@ class CategoryService(BaseService[CategoryModel, CategoryCreate, CategoryUpdate]
                 offset=offset,
                 limit=limit,
             )
-        await Cache.set(key, [c.__dict__ for c in categories], ttl=3600)
+        await Cache.set(key, [c.__dict__ for c in categories], ttl=600)
         return categories
 
     @classmethod
@@ -970,7 +975,7 @@ class CategoryService(BaseService[CategoryModel, CategoryCreate, CategoryUpdate]
                 parent.children.append(node)
             else:
                 roots.append(node)
-        await Cache.set(key, [n.model_dump() for n in roots], ttl=3600)
+        await Cache.set(key, [n.model_dump() for n in roots], ttl=600)
         return roots
 
     @classmethod
