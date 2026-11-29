@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { ApiError } from '@/api'
 import * as transactionsApi from '@/api/transactions'
 import { toRecordItem } from '@/api/mappers'
-import type { TransactionCreate, TransactionFilters, TransactionUpdate, TransactionWithDetailsDto } from '@/api/types'
+import type { TransactionCreate, TransactionFilters, TransactionUpdate } from '@/api/types'
 import type { RecordItem } from '@/__shared__/types/models'
 import { useFinanceStore } from './finance'
 
@@ -25,8 +25,8 @@ interface RecordsState {
   setFilters: (filters: TransactionFilters) => void
   reset: () => void
 
-  create: (payload: TransactionCreate) => Promise<RecordItem>
-  update: (id: string | number, payload: TransactionUpdate) => Promise<RecordItem>
+  create: (payload: TransactionCreate) => Promise<void>
+  update: (id: string | number, payload: TransactionUpdate) => Promise<void>
   remove: (id: string | number) => Promise<void>
   bulkRemove: (ids: Array<string | number>) => Promise<number>
 }
@@ -69,22 +69,16 @@ export const useRecordsStore = create<RecordsState>((set, get) => ({
   reset: () => set({ items: [], total: 0, filters: { sort: 'date_desc', limit: PAGE_SIZE } }),
 
   create: async (payload) => {
-    const dto = await transactionsApi.createTransaction(payload)
-    const item = await refreshItem(dto.id)
+    await transactionsApi.createTransaction(payload)
     await useFinanceStore.getState().reloadAccounts()
-    // A fresh record may have been changed by rules: take the data from the server
-    set((state) => ({ items: [item, ...state.items], total: state.total + 1 }))
-    return item
+    // The server owns the order: a new record may belong anywhere in the list
+    await get().load()
   },
 
   update: async (id, payload) => {
-    const dto = await transactionsApi.updateTransaction(id, payload)
-    const item = await refreshItem(dto.id)
+    await transactionsApi.updateTransaction(id, payload)
     await useFinanceStore.getState().reloadAccounts()
-    set((state) => ({
-      items: state.items.map((row) => (row.id === item.id ? item : row)),
-    }))
-    return item
+    await get().load()
   },
 
   remove: async (id) => {
@@ -114,10 +108,4 @@ function accountIndex() {
   const byId = new Map<number, (typeof accounts)[number]>()
   accounts.forEach((account) => byId.set(Number(account.id), account))
   return byId
-}
-
-/** Record details for the list: the server returns them with account and category names. */
-async function refreshItem(id: number): Promise<RecordItem> {
-  const dto: TransactionWithDetailsDto = await transactionsApi.getTransaction(id)
-  return toRecordItem(dto, { accounts: accountIndex() })
 }
