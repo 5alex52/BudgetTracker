@@ -199,6 +199,8 @@ export interface TransactionDto {
   category_id: number
   /** Transfer destination account (type=transfer only) */
   transfer_account_id: number | null
+  /** Amount credited to the destination in its currency (cross-currency transfer) */
+  transfer_amount?: number | null
   amount: number
   currency_id: string
   type: TransactionTypeValue
@@ -227,6 +229,8 @@ export interface TransactionCreate {
   /** A transfer has no category — the server substitutes a system one */
   category_id?: number
   transfer_account_id?: number | null
+  /** Amount arriving at the destination, in its currency; empty = convert by rates */
+  transfer_amount?: number | null
   amount: number
   currency_id: string
   type: TransactionTypeValue

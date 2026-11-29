@@ -434,6 +434,9 @@ export const ru = {
   'recordForm.transferRate': 'Курс',
   'recordForm.transferSameCurrency': 'Счета в одной валюте — перевод без конвертации',
   'recordForm.transferDifferentCurrency': 'Валюты счетов различаются — сумма и курс пересчитываются',
+  'recordForm.transferAmountFrom': 'Списывается со счёта',
+  'recordForm.transferAmountTo': 'Поступает на счёт',
+  'recordForm.transferAmountAuto': 'Оставьте пустым — посчитаем по курсу',
   'recordForm.templatePlaceholder': 'Выберите шаблон',
 
   // --------------------------- состояния и ошибки --------------------------

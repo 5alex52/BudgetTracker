@@ -151,6 +151,9 @@ class TransactionBase(BaseModel):
     category_id: Optional[int] = None
     #: Transfer destination account; only for type=transfer
     transfer_account_id: Optional[int] = None
+    #: How much arrives at the destination account, in its currency. Only for
+    #: cross-currency transfers; empty means "convert at the personal rates".
+    transfer_amount: Optional[float] = Field(None, gt=0)
     amount: float = Field(..., gt=0)
     currency_id: str = Field(..., min_length=3, max_length=3)
     type: TransactionType
@@ -174,6 +177,7 @@ class TransactionUpdate(BaseModel):
     account_id: Optional[int] = None
     category_id: Optional[int] = None
     transfer_account_id: Optional[int] = None
+    transfer_amount: Optional[float] = Field(None, gt=0)
     amount: Optional[float] = Field(None, gt=0)
     currency_id: Optional[str] = Field(None, min_length=3, max_length=3)
     type: Optional[TransactionType] = None

@@ -62,6 +62,8 @@ export interface RecordItem {
   /** Transfer destination account */
   transferAccountId?: string
   transferAccount?: string
+  /** Received on the destination account, in its currency (cross-currency transfer) */
+  transferAmount?: number
   /** Signed amount: expense is negative, income is positive */
   amount: number
   currency: Currency

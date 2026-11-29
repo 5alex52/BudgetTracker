@@ -213,6 +213,22 @@ async def _resolve_transfer_account(
     return account
 
 
+def _transfer_credit(
+    amount: float,
+    transfer_amount: Optional[float],
+    source_rate: float,
+    dest_rate: float,
+) -> float:
+    """How much the destination account receives.
+
+    The user-entered amount wins (banks give their own exchange rate); an empty
+    one falls back to converting by the personal rates.
+    """
+    if transfer_amount is not None:
+        return round(float(transfer_amount), 2)
+    return convert_amount(amount, source_rate, dest_rate)
+
+
 class CurrencyService(BaseService[CurrencyModel, CurrencyCreate, CurrencyUpdate]):
     dao = CurrencyDAO
 
@@ -1113,8 +1129,9 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                 if transaction.type == TransactionType.TRANSFER and transaction.transfer_account is not None:
                     transaction.transfer_account.balance = round(
                         transaction.transfer_account.balance
-                        - convert_amount(
+                        - _transfer_credit(
                             transaction.amount,
+                            transaction.transfer_amount,
                             transaction_rate,
                             await _effective_currency_rate(
                                 session,
@@ -1186,6 +1203,11 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
             payload["category_id"] = category.id
             if transfer_account is None:
                 payload["transfer_account_id"] = None
+                payload["transfer_amount"] = None
+            elif transfer_account.currency_id == account.currency_id:
+                # Same currency: the credited amount is the debited one, no
+                # second figure to store.
+                payload["transfer_amount"] = None
             transaction = await cls.dao.create(session, payload)
             if transaction is None:
                 raise HTTPException(
@@ -1210,8 +1232,9 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
             if transfer_account is not None:
                 transfer_account.balance = round(
                     transfer_account.balance
-                    + convert_amount(
+                    + _transfer_credit(
                         schema.amount,
+                        payload["transfer_amount"],
                         transaction_rate,
                         await _effective_currency_rate(session, user_id, transfer_account.currency_id),
                     ),
@@ -1259,8 +1282,9 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
             )
             old_transfer_credit = 0.0
             if old_transfer_account is not None:
-                old_transfer_credit = convert_amount(
+                old_transfer_credit = _transfer_credit(
                     transaction.amount,
+                    transaction.transfer_amount,
                     old_currency_rate,
                     await _effective_currency_rate(session, user_id, old_transfer_account.currency_id),
                 )
@@ -1291,10 +1315,15 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                 )
                 _ensure_not_crypto(transfer_account)
                 update_data["transfer_account_id"] = transfer_account.id
+                if transfer_account.currency_id == account.currency_id:
+                    update_data["transfer_amount"] = None
+                else:
+                    update_data["transfer_amount"] = update_data.get("transfer_amount", transaction.transfer_amount)
             else:
                 _validate_category_type(category, new_type)
                 transfer_account = None
                 update_data["transfer_account_id"] = None
+                update_data["transfer_amount"] = None
             new_currency_rate = await _effective_currency_rate(session, user_id, new_currency.code)
             new_delta = _converted_delta(
                 new_type,
@@ -1310,8 +1339,9 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
             if transfer_account is not None:
                 transfer_account.balance = round(
                     transfer_account.balance
-                    + convert_amount(
+                    + _transfer_credit(
                         new_amount,
+                        update_data.get("transfer_amount"),
                         new_currency_rate,
                         await _effective_currency_rate(session, user_id, transfer_account.currency_id),
                     ),
@@ -1355,8 +1385,9 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
             if transaction.type == TransactionType.TRANSFER and transaction.transfer_account is not None:
                 transaction.transfer_account.balance = round(
                     transaction.transfer_account.balance
-                    - convert_amount(
+                    - _transfer_credit(
                         transaction.amount,
+                        transaction.transfer_amount,
                         currency_rate,
                         await _effective_currency_rate(session, user_id, transaction.transfer_account.currency_id),
                     ),

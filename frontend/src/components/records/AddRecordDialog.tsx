@@ -62,6 +62,7 @@ export function AddRecordDialog({
   const [amount, setAmount] = useState('')
   const [accountId, setAccountId] = useState('')
   const [toAccountId, setToAccountId] = useState('')
+  const [toAmount, setToAmount] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [note, setNote] = useState('')
   const [date, setDate] = useState(() => toLocalDateISO(new Date()))
@@ -113,6 +114,7 @@ export function AddRecordDialog({
       setAmount(String(Math.abs(record.amount)).replace('.', ','))
       setAccountId(record.accountId)
       setToAccountId(record.transferAccountId ?? '')
+      setToAmount(record.transferAmount != null ? String(record.transferAmount).replace('.', ',') : '')
       setCategoryId(String(record.categoryId))
       setNote(record.note ?? '')
       setDate(record.date)
@@ -127,6 +129,7 @@ export function AddRecordDialog({
     setAmount('')
     setAccountId(formAccounts[0]?.id ?? '')
     setToAccountId('')
+    setToAmount('')
     setCategoryId('')
     setNote('')
     setDate(toLocalDateISO(new Date()))
@@ -158,6 +161,10 @@ export function AddRecordDialog({
   const accountInvalid = touched && !accountId
   const toAccount = accounts.find((item) => item.id === toAccountId)
   const toAccountInvalid = touched && isTransfer && (!toAccountId || toAccountId === accountId)
+  /* Cross-currency transfers need the second figure: what actually arrives */
+  const crossCurrency = Boolean(isTransfer && toAccount && toAccount.currency !== currency)
+  const toAmountValue = toAmount.trim() ? parseAmount(toAmount) : null
+  const toAmountInvalid = touched && toAmount.trim() !== '' && toAmountValue === null
   const categoryInvalid = touched && !isTransfer && !categoryId
 
   const accent =
@@ -191,13 +198,17 @@ export function AddRecordDialog({
   const submit = async () => {
     setTouched(true)
     if (amountValue === null || !accountId) return
-    if (isTransfer ? !toAccountId || toAccountId === accountId : !categoryId) return
+    if (isTransfer ? !toAccountId || toAccountId === accountId || toAmountInvalid : !categoryId) return
     setPending(true)
     try {
       const payload = {
         account_id: Number(accountId),
         ...(isTransfer
-          ? { transfer_account_id: Number(toAccountId) }
+          ? {
+              transfer_account_id: Number(toAccountId),
+              // null = convert at the personal rates
+              transfer_amount: crossCurrency ? toAmountValue : undefined,
+            }
           : { category_id: Number(categoryId) }),
         amount: amountValue,
         currency_id: currency,
@@ -278,7 +289,9 @@ export function AddRecordDialog({
             </div>
 
             <Field
-              label={`${t('recordForm.amount')} (${currency})`}
+              label={`${
+                crossCurrency ? t('recordForm.transferAmountFrom') : t('recordForm.amount')
+              } (${currency})`}
               error={amountInvalid ? t('recordForm.amountInvalid') : undefined}
               required
             >
@@ -335,6 +348,24 @@ export function AddRecordDialog({
                       label: `${item.name} · ${item.currency}`,
                       dotColor: item.tint,
                     }))}
+                />
+              </Field>
+            )}
+
+            {crossCurrency && toAccount && (
+              <Field
+                label={`${t('recordForm.transferAmountTo')} (${toAccount.currency})`}
+                error={toAmountInvalid ? t('recordForm.amountInvalid') : undefined}
+                hint={t('recordForm.transferAmountAuto')}
+              >
+                <Input
+                  value={toAmount}
+                  onChange={(event) => setToAmount(event.target.value)}
+                  onBlur={() => setTouched(true)}
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  invalid={toAmountInvalid}
+                  className={accent.text}
                 />
               </Field>
             )}

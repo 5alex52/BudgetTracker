@@ -247,7 +247,12 @@ class TransactionDAO(BaseDAO[TransactionModel, TransactionCreate, TransactionUpd
             select(
                 TransactionModel.transfer_account_id,
                 func.coalesce(
-                    func.sum(TransactionModel.amount * tx_rate / func.nullif(dest_rate, 0.0)),
+                    func.sum(
+                        func.coalesce(
+                            TransactionModel.transfer_amount,
+                            TransactionModel.amount * tx_rate / func.nullif(dest_rate, 0.0),
+                        )
+                    ),
                     0.0,
                 ).label("total"),
             )

@@ -303,6 +303,50 @@ async def test_transfer_moves_money_to_second_account(account, second_account, u
 
 
 @pytest.mark.asyncio
+async def test_cross_currency_transfer_credits_entered_received_amount(account, user, currencies, session_maker):
+    """A bank's own rate wins over the catalog conversion."""
+    euro_account = await AccountService.create_for_user(
+        schema=AccountCreate(name="Euro card", type=AccountType.CASH, currency_id="EUR", balance=100.0),
+        user_id=user.id,
+        session_maker=session_maker,
+    )
+
+    transfer = await create_transaction(
+        session_maker,
+        user.id,
+        account_id=account.id,
+        category_id=None,
+        amount=100.0,
+        type=TransactionType.TRANSFER,
+        transfer_account_id=euro_account.id,
+        transfer_amount=95.5,
+    )
+
+    assert transfer.transfer_amount == 95.5
+    source = await AccountService.get_by_user(account.id, user.id, session_maker=session_maker)
+    target = await AccountService.get_by_user(euro_account.id, user.id, session_maker=session_maker)
+    assert source.balance == 900.0
+    assert target.balance == 195.5
+
+    # Editing the received amount moves the destination by the difference
+    await TransactionService.update_for_user(
+        transaction_id=transfer.id,
+        schema=TransactionUpdate(transfer_amount=90.0),
+        user_id=user.id,
+        session_maker=session_maker,
+    )
+    target = await AccountService.get_by_user(euro_account.id, user.id, session_maker=session_maker)
+    assert target.balance == 190.0
+
+    # Deleting rolls back exactly what was credited
+    await TransactionService.delete_for_user(transfer.id, user.id, session_maker=session_maker)
+    source = await AccountService.get_by_user(account.id, user.id, session_maker=session_maker)
+    target = await AccountService.get_by_user(euro_account.id, user.id, session_maker=session_maker)
+    assert source.balance == 1000.0
+    assert target.balance == 100.0
+
+
+@pytest.mark.asyncio
 async def test_update_transfer_amount_moves_both_balances(account, second_account, user, session_maker):
     transfer = await create_transaction(
         session_maker,

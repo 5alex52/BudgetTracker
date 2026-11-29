@@ -419,6 +419,9 @@ export const en: Translations = {
   'recordForm.transferRate': 'Rate',
   'recordForm.transferSameCurrency': 'Same currency — transfer without conversion',
   'recordForm.transferDifferentCurrency': 'Different currencies — amount and rate are converted',
+  'recordForm.transferAmountFrom': 'Debited from account',
+  'recordForm.transferAmountTo': 'Received on account',
+  'recordForm.transferAmountAuto': 'Leave empty to convert at the current rate',
   'recordForm.templatePlaceholder': 'Choose a template',
 
   // --------------------------- states and errors ---------------------------
