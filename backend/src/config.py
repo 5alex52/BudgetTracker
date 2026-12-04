@@ -63,12 +63,6 @@ class Settings(BaseSettings):
     REDIS_HOST: str = "redis"
     REDIS_PORT: int = 6379
 
-    #: Sign-in via external services. Empty values mean the provider is not configured:
-    #: the UI button is shown, but the server returns a clear error until the keys are issued.
-    OAUTH_GITHUB_CLIENT_ID: str = ""
-    OAUTH_GITHUB_CLIENT_SECRET: str = ""
-    #: Where the provider redirects the user; the frontend retrieves the token from there
-    OAUTH_RETURN_URL: str = "http://localhost:5173/"
     #: Frontend URL: users land directly on app pages from emails
     FRONTEND_URL: str = "http://localhost:5173"
 

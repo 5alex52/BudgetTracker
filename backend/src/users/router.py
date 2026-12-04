@@ -1,10 +1,5 @@
 import logging
-import uuid
-from datetime import datetime
-from datetime import timezone
 from typing import List
-from typing import Optional
-from urllib.parse import urlencode
 
 from fastapi import APIRouter
 from fastapi import Depends
@@ -28,24 +23,13 @@ from .schemas import PushSubscribeRequest
 from .schemas import SessionInfo
 from .schemas import TelegramAuthRequest
 from .schemas import TelegramLinkInfo
-from .schemas import DeviceInfo
 from .schemas import User
 from .schemas import UserCreate
 from .schemas import UserExport
-from .utils import get_device_info
 from .schemas import UserProfileUpdate
+from .utils import get_device_info
 from .viewsets import AuthViewSet
 from .viewsets import UserViewSet
-
-#: OAuth providers: client IDs and authorization URLs. Keys come from settings.
-OAUTH_PROVIDERS = {
-    "github": {
-        "authorize": "https://github.com/login/oauth/authorize",
-        "scope": "read:user user:email",
-        "id_setting": "OAUTH_GITHUB_CLIENT_ID",
-    },
-}
-
 
 users_router = APIRouter(prefix="/api/users", tags=["Users"])
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -130,131 +114,6 @@ async def abort_all_sessions(
     session_maker: async_sessionmaker = Depends(get_async_session_maker),
 ):
     return await AuthViewSet.abort(user=user, response=response, session_maker=session_maker)
-
-
-@auth_router.get("/oauth/{provider}")
-async def oauth_start(provider: str, request: Request):
-    """Start sign-in via an external service.
-
-    Until keys are issued, the endpoint returns 503 with a clear message:
-    the button stays in the UI, but the user sees the reason instead of a
-    blank page. Once keys appear in settings, the redirect will work on its own.
-    """
-    from fastapi.responses import RedirectResponse
-
-    from src.config import settings
-
-    spec = OAUTH_PROVIDERS.get(provider)
-    if spec is None:
-        raise HTTPException(status_code=404, detail="Unknown OAuth provider")
-
-    client_id = getattr(settings, spec["id_setting"], "")
-    if not client_id:
-        raise HTTPException(
-            status_code=503,
-            detail=f"{provider.capitalize()} sign-in is not configured yet",
-        )
-
-    redirect_uri = f"{request.base_url}api/auth/oauth/{provider}/callback"
-    query = urlencode(
-        {
-            "client_id": client_id,
-            "redirect_uri": redirect_uri,
-            "response_type": "code",
-            "scope": spec["scope"],
-        }
-    )
-    return RedirectResponse(url=f"{spec['authorize']}?{query}")
-
-
-@auth_router.get("/oauth/{provider}/callback")
-async def oauth_callback(
-    provider: str,
-    request: Request,
-    code: Optional[str] = None,
-    session_maker: async_sessionmaker = Depends(get_async_session_maker),
-):
-    """GitHub sign-in: exchange the code, find or create the user, set cookies."""
-    if provider not in OAUTH_PROVIDERS:
-        raise HTTPException(status_code=404, detail="Unknown OAuth provider")
-    if not code:
-        raise HTTPException(status_code=400, detail="Authorization code is missing")
-
-    import httpx
-    from fastapi.responses import RedirectResponse
-
-    from src.config import settings
-    from .service import AuthService
-    from .service import UserService
-
-    client_id = settings.OAUTH_GITHUB_CLIENT_ID
-    client_secret = settings.OAUTH_GITHUB_CLIENT_SECRET
-    if not client_id or not client_secret:
-        raise HTTPException(status_code=503, detail="GitHub sign-in is not configured yet")
-
-    # redirect_uri is not required by GitHub's token exchange, but sending a
-    # wrong one is rejected — we do not send it, the code alone identifies it.
-    async with httpx.AsyncClient(timeout=15) as client:
-        token_response = await client.post(
-            "https://github.com/login/oauth/access_token",
-            params={"client_id": client_id, "client_secret": client_secret, "code": code},
-            headers={"Accept": "application/json"},
-        )
-        github_token = (token_response.json() or {}).get("access_token")
-        if token_response.status_code != 200 or not github_token:
-            raise HTTPException(status_code=401, detail="GitHub rejected the authorization code")
-
-        gh_headers = {"Authorization": f"Bearer {github_token}", "Accept": "application/vnd.github+json"}
-        profile = (await client.get("https://api.github.com/user", headers=gh_headers)).json()
-        emails = (await client.get("https://api.github.com/user/emails", headers=gh_headers)).json()
-
-    login = profile.get("login") if isinstance(profile, dict) else None
-    if not login:
-        raise HTTPException(status_code=401, detail="Could not read the GitHub profile")
-    email = next(
-        (
-            (e["email"] for e in emails if isinstance(e, dict) and e.get("primary") and e.get("verified"))
-            if isinstance(emails, list)
-            else []
-        ),
-        None,
-    )
-    if not email:
-        raise HTTPException(status_code=400, detail="GitHub account has no verified primary email")
-
-    user = await UserService.get_by_email(email, session_maker=session_maker)
-    if user is None:
-        user = await UserService.create_from_oauth(
-            email=email, name=profile.get("name"), git_username=login, session_maker=session_maker
-        )
-
-    user_agent = request.headers.get("User-Agent")
-    try:
-        device_info = get_device_info(user_agent) if user_agent else None
-    except HTTPException:
-        device_info = None
-    if device_info is None:
-        device_info = DeviceInfo(
-            device_name=user_agent or "Unknown device",
-            device_type="Desktop",
-            last_login=datetime.now(timezone.utc),
-        )
-
-    token = await AuthService._create_token(user.id, device_info, session_maker)
-    redirect = RedirectResponse(url=settings.OAUTH_RETURN_URL)
-    for cookie_name, cookie_value, max_age in (
-        ("access_token", token.access_token, settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60),
-        ("refresh_token", str(token.refresh_token), settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60),
-    ):
-        redirect.set_cookie(
-            cookie_name,
-            cookie_value,
-            max_age=max_age,
-            httponly=True,
-            secure=settings.ENVIRONMENT != "LOCAL",
-            samesite="strict",
-        )
-    return redirect
 
 
 @auth_router.post("/send-verification-email")
@@ -408,5 +267,6 @@ async def unsubscribe_push(
     user: User = Depends(get_current_active_user),
     session_maker: async_sessionmaker = Depends(get_async_session_maker),
 ) -> Response:
+    """Remove the browser's push subscription for this device."""
     await UserViewSet.unsubscribe_push(obj_data=payload, user=user, session_maker=session_maker)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

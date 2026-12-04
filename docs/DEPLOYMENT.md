@@ -22,7 +22,7 @@ postgres + redis: internal Docker network only, no published ports
   would duplicate these loops and race Telegram `getUpdates` offsets. Do not raise it.
 - The backend trusts proxy headers from any IP (`--forwarded-allow-ips '*'`); this is
   safe because it is only reachable through host nginx. `X-Forwarded-Proto` makes
-  `request.base_url` yield `https://your-domain`, which the GitHub OAuth redirect needs.
+  `request.base_url` yield `https://your-domain`, which email verification links use.
 
 ## Prerequisites
 
@@ -55,12 +55,10 @@ Optional integrations (features stay disabled while the values are empty):
 TELEGRAM_BOT_TOKEN=            # from @BotFather
 VAPID_PUBLIC_KEY=              # npx web-push generate-vapid-keys
 VAPID_PRIVATE_KEY=
-OAUTH_GITHUB_CLIENT_ID=        # see "GitHub OAuth" below
-OAUTH_GITHUB_CLIENT_SECRET=
 CRYPTO_ETHERSCAN_API_KEY=      # EVM balance-history backfill
 ```
 
-`FRONTEND_URL`, `OAUTH_RETURN_URL` and `CORS_ORIGINS` are derived from `DOMAIN` by
+`FRONTEND_URL` and `CORS_ORIGINS` are derived from `DOMAIN` by
 `docker-compose.prod.yml` — no need to set them manually. Then lock the file down:
 
 ```bash
@@ -160,22 +158,6 @@ docker compose -f docker-compose.prod.yml exec \
 # Requires the currency catalog, which the initial migration seeds.
 docker compose -f docker-compose.prod.yml exec backend python -m scripts.seed_demo
 ```
-
-## GitHub OAuth
-
-1. Create an OAuth App at <https://github.com/settings/developers>:
-   - Homepage URL: `https://your-domain`
-   - Authorization callback URL: `https://your-domain/api/auth/oauth/github/callback`
-2. Put the credentials into `.env`:
-
-   ```bash
-   OAUTH_GITHUB_CLIENT_ID=...
-   OAUTH_GITHUB_CLIENT_SECRET=...
-   ```
-
-3. Restart the backend: `docker compose -f docker-compose.prod.yml restart backend`
-
-Empty values disable the GitHub login button.
 
 ## Telegram Mini App (optional)
 

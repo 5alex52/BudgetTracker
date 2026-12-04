@@ -36,10 +36,7 @@ x-backend-env: &backend-env
   CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}'
   CORS_HEADERS: '["Content-Type","Set-Cookie","Access-Control-Allow-Headers","Access-Control-Allow-Origin","Authorization"]'
   CORS_METHODS: '["GET","POST","PUT","PATCH","DELETE","OPTIONS"]'
-  # OAuth and frontend URL for emails/redirects
-  OAUTH_GITHUB_CLIENT_ID: ${OAUTH_GITHUB_CLIENT_ID:-}
-  OAUTH_GITHUB_CLIENT_SECRET: ${OAUTH_GITHUB_CLIENT_SECRET:-}
-  OAUTH_RETURN_URL: ${OAUTH_RETURN_URL:-http://localhost:5173/}
+  # frontend URL for emails/redirects
   FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
   # Telegram bot (subscription reminders + Mini App login) and Web Push keys (values in .env)
   TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
