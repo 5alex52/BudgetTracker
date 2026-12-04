@@ -3,6 +3,8 @@
 from datetime import datetime
 from datetime import timedelta
 from decimal import Decimal
+from src.users.models import UserModel
+from src.users.service import AuthService
 
 import pytest
 from fastapi import HTTPException
@@ -730,3 +732,350 @@ def test_bucket_bounds_snap_to_date_trunc_grid():
 
     month = AnalyticsService._bucket_bounds("month", start, datetime(2025, 12, 20, 9, 0))
     assert month == [datetime(2025, 10, 1), datetime(2025, 11, 1), datetime(2025, 12, 1)]
+
+
+# --- explicit account selection (`account_ids`) -------------------------------
+
+
+@pytest.mark.asyncio
+async def test_summary_with_account_ids_counts_only_selected_accounts(
+    user, account, second_account, expense_category, session_maker
+):
+    """An account filter narrows the KPI to exactly the chosen accounts."""
+    await _make_transaction(
+        account, expense_category, user, session_maker, 100.0, TransactionType.EXPENSE, PERIOD_START
+    )
+    await _make_transaction(
+        second_account, expense_category, user, session_maker, 500.0, TransactionType.EXPENSE, PERIOD_START
+    )
+
+    everything = await AnalyticsService.summary(
+        user_id=user.id, start_date=PERIOD_START, end_date=PERIOD_END, compare=False, session_maker=session_maker
+    )
+    only_cash = await AnalyticsService.summary(
+        user_id=user.id,
+        start_date=PERIOD_START,
+        end_date=PERIOD_END,
+        compare=False,
+        account_ids=[account.id],
+        session_maker=session_maker,
+    )
+
+    assert everything.expense == 600.0
+    assert everything.transactions_count == 2
+    assert only_cash.expense == 100.0
+    assert only_cash.transactions_count == 1
+
+
+@pytest.mark.asyncio
+async def test_summary_includes_excluded_account_when_chosen_explicitly(
+    user, account, second_account, expense_category, session_maker
+):
+    """Picking an "excluded from statistics" account by hand brings it into the report."""
+    await _make_transaction(
+        account, expense_category, user, session_maker, 100.0, TransactionType.EXPENSE, PERIOD_START
+    )
+    await _make_transaction(
+        second_account, expense_category, user, session_maker, 500.0, TransactionType.EXPENSE, PERIOD_START
+    )
+    await AccountService.set_excluded(
+        account_id=second_account.id,
+        user_id=user.id,
+        is_excluded=True,
+        session_maker=session_maker,
+    )
+
+    default = await AnalyticsService.summary(
+        user_id=user.id, start_date=PERIOD_START, end_date=PERIOD_END, compare=False, session_maker=session_maker
+    )
+    explicit = await AnalyticsService.summary(
+        user_id=user.id,
+        start_date=PERIOD_START,
+        end_date=PERIOD_END,
+        compare=False,
+        account_ids=[second_account.id],
+        session_maker=session_maker,
+    )
+
+    # The excluded account stays out of the default report …
+    assert default.expense == 100.0
+    assert default.transactions_count == 1
+    # … but counts fully when the user selects it.
+    assert explicit.expense == 500.0
+    assert explicit.transactions_count == 1
+
+
+@pytest.mark.asyncio
+async def test_empty_account_ids_keeps_the_default_scope(
+    user, account, second_account, expense_category, session_maker
+):
+    """An empty list is not a filter: the statistics scope stays exactly as before."""
+    await _make_transaction(
+        account, expense_category, user, session_maker, 100.0, TransactionType.EXPENSE, PERIOD_START
+    )
+    await _make_transaction(
+        second_account, expense_category, user, session_maker, 500.0, TransactionType.EXPENSE, PERIOD_START
+    )
+    await AccountService.set_excluded(
+        account_id=second_account.id,
+        user_id=user.id,
+        is_excluded=True,
+        session_maker=session_maker,
+    )
+
+    default = await AnalyticsService.summary(
+        user_id=user.id, start_date=PERIOD_START, end_date=PERIOD_END, compare=False, session_maker=session_maker
+    )
+    empty = await AnalyticsService.summary(
+        user_id=user.id,
+        start_date=PERIOD_START,
+        end_date=PERIOD_END,
+        compare=False,
+        account_ids=[],
+        session_maker=session_maker,
+    )
+
+    assert empty.expense == default.expense == 100.0
+    assert empty.transactions_count == default.transactions_count == 1
+
+
+@pytest.mark.asyncio
+async def test_account_ids_include_archived_accounts(user, account, second_account, expense_category, session_maker):
+    """Archived accounts are always available — an explicit selection must not drop them."""
+    await _make_transaction(account, expense_category, user, session_maker, 40.0, TransactionType.EXPENSE, PERIOD_START)
+    await _make_transaction(
+        second_account, expense_category, user, session_maker, 60.0, TransactionType.EXPENSE, PERIOD_START
+    )
+    await AccountService.set_archived(
+        account_id=second_account.id,
+        user_id=user.id,
+        is_archived=True,
+        session_maker=session_maker,
+    )
+
+    summary = await AnalyticsService.summary(
+        user_id=user.id,
+        start_date=PERIOD_START,
+        end_date=PERIOD_END,
+        compare=False,
+        account_ids=[account.id, second_account.id],
+        session_maker=session_maker,
+    )
+
+    assert summary.expense == 100.0
+    assert summary.transactions_count == 2
+
+
+@pytest.mark.asyncio
+async def test_account_ids_of_another_user_are_rejected(user, other_user, account, currencies, session_maker):
+    """Somebody else's account id can never enter a report: the request fails with 404."""
+    foreign = await AccountService.create_for_user(
+        schema=AccountCreate(name="Foreign", type=AccountType.CASH, currency_id="USD", balance=100.0),
+        user_id=other_user.id,
+        session_maker=session_maker,
+    )
+
+    with pytest.raises(HTTPException) as error:
+        await AnalyticsService.summary(
+            user_id=user.id,
+            start_date=PERIOD_START,
+            end_date=PERIOD_END,
+            compare=False,
+            account_ids=[account.id, foreign.id],
+            session_maker=session_maker,
+        )
+
+    assert error.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_breakdowns_filter_by_account_ids(user, account, second_account, expense_category, session_maker):
+    """`by-category`, `by-account` and `matrix` all honour the account filter."""
+    await _make_transaction(
+        account, expense_category, user, session_maker, 30.0, TransactionType.EXPENSE, datetime(2025, 10, 10)
+    )
+    await _make_transaction(
+        second_account, expense_category, user, session_maker, 70.0, TransactionType.EXPENSE, datetime(2025, 10, 11)
+    )
+
+    by_category = await AnalyticsService.by_category(
+        user_id=user.id,
+        category_type=CategoryType.EXPENSE,
+        start_date=PERIOD_START,
+        end_date=PERIOD_END,
+        account_ids=[account.id],
+        session_maker=session_maker,
+    )
+    by_account = await AnalyticsService.by_account(
+        user_id=user.id,
+        start_date=PERIOD_START,
+        end_date=PERIOD_END,
+        account_ids=[account.id],
+        session_maker=session_maker,
+    )
+    matrix = await AnalyticsService.matrix(
+        user_id=user.id,
+        months=1,
+        category_type=CategoryType.EXPENSE,
+        end_date=PERIOD_END,
+        account_ids=[account.id],
+        session_maker=session_maker,
+    )
+
+    assert by_category.total == 30.0
+    assert [item.account_id for item in by_account.items] == [account.id]
+    assert by_account.items[0].expense == 30.0
+    assert sum(matrix.rows[0].values) == 30.0
+
+
+@pytest.mark.asyncio
+async def test_timeseries_balance_series_per_account(
+    user, account, second_account, income_category, expense_category, session_maker
+):
+    """`split_by_account` returns one balance curve per account at the interval ends."""
+    await _make_transaction(
+        account, income_category, user, session_maker, 200.0, TransactionType.INCOME, datetime(2025, 10, 5)
+    )
+    await _make_transaction(
+        second_account, expense_category, user, session_maker, 100.0, TransactionType.EXPENSE, datetime(2025, 10, 20)
+    )
+
+    series = await AnalyticsService.timeseries(
+        user_id=user.id,
+        metric="balance",
+        group_by="month",
+        start_date=datetime(2025, 10, 1),
+        end_date=datetime(2025, 10, 31),
+        split_by_account=True,
+        session_maker=session_maker,
+    )
+
+    assert series.metric == "balance"
+    by_id = {item.account_id: item for item in series.series}
+    # Cash: 1000 + 200; Savings: 500 - 100
+    assert by_id[account.id].points[-1].value == 1200.0
+    assert by_id[second_account.id].points[-1].value == 400.0
+    assert series.points[-1].value == 1600.0
+    assert by_id[account.id].name == account.name
+    assert by_id[account.id].currency_id == "USD"
+
+
+@pytest.mark.asyncio
+async def test_timeseries_without_split_has_no_series(user, account, session_maker):
+    """The extra field is opt-in: the default payload keeps the old shape."""
+    series = await AnalyticsService.timeseries(
+        user_id=user.id,
+        metric="balance",
+        group_by="month",
+        start_date=datetime(2025, 10, 1),
+        end_date=datetime(2025, 10, 31),
+        session_maker=session_maker,
+    )
+
+    assert series.series is None
+
+
+@pytest.mark.asyncio
+async def test_split_series_restores_balances_before_a_later_transfer(user, account, second_account, session_maker):
+    """A transfer after the period moved both balances: the per-account curve must undo it."""
+    transfer_category = await CategoryService.create_for_user(
+        schema=CategoryCreate(name="Transfer", type=CategoryType.TRANSFER),
+        user_id=user.id,
+        session_maker=session_maker,
+    )
+    await _make_transaction(
+        account,
+        transfer_category,
+        user,
+        session_maker,
+        300.0,
+        TransactionType.TRANSFER,
+        datetime(2025, 11, 5),
+        transfer_account_id=second_account.id,
+    )
+
+    series = await AnalyticsService.timeseries(
+        user_id=user.id,
+        metric="balance",
+        group_by="month",
+        start_date=datetime(2025, 10, 1),
+        end_date=datetime(2025, 10, 31),
+        split_by_account=True,
+        session_maker=session_maker,
+    )
+
+    by_id = {item.account_id: item for item in series.series}
+    # Current balances are 700 / 800; at the end of October they were 1000 / 500
+    assert by_id[account.id].points[-1].value == 1000.0
+    assert by_id[second_account.id].points[-1].value == 500.0
+    assert series.points[-1].value == 1500.0
+
+
+@pytest.mark.asyncio
+async def test_analytics_endpoints_accept_account_ids(
+    user, account, second_account, expense_category, async_client, session_maker
+):
+    """All five analytics endpoints take `account_ids`; `split_by_account` is accepted too.
+
+    The routes are called through HTTP (not the service) so the Query parameters
+    are parsed exactly like the frontend will send them.
+    """
+    await _make_transaction(
+        account, expense_category, user, session_maker, 100.0, TransactionType.EXPENSE, PERIOD_START
+    )
+    await _make_transaction(
+        second_account, expense_category, user, session_maker, 50.0, TransactionType.EXPENSE, PERIOD_START
+    )
+    await _verify(user, session_maker)
+    async_client.cookies["access_token"] = AuthService._create_access_token(user.id)
+
+    period = {"start_date": "2025-10-01T00:00:00", "end_date": "2025-10-31T23:59:59"}
+
+    summary = await async_client.get(
+        "/api/analytics/summary", params={**period, "account_ids": [account.id], "compare": "false"}
+    )
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["expense"] == 100.0
+
+    timeseries = await async_client.get(
+        "/api/analytics/timeseries",
+        params={
+            **period,
+            "metric": "balance",
+            "group_by": "month",
+            "split_by_account": "true",
+            "account_ids": [account.id],
+        },
+    )
+    assert timeseries.status_code == 200, timeseries.text
+    payload = timeseries.json()
+    assert [item["account_id"] for item in payload["series"]] == [account.id]
+    assert payload["series"][0]["points"][-1]["value"] == 900.0
+
+    plain = await async_client.get(
+        "/api/analytics/timeseries",
+        params={**period, "metric": "balance", "group_by": "month"},
+    )
+    assert plain.status_code == 200, plain.text
+    assert plain.json()["series"] is None
+
+    for path in ("/api/analytics/by-category", "/api/analytics/by-account"):
+        response = await async_client.get(path, params={**period, "account_ids": [account.id]})
+        assert response.status_code == 200, response.text
+
+    matrix = await async_client.get(
+        "/api/analytics/matrix",
+        params={"months": 1, "end_date": "2025-10-31T23:59:59", "account_ids": [account.id]},
+    )
+    assert matrix.status_code == 200, matrix.text
+
+    missing = await async_client.get("/api/analytics/summary", params={"account_ids": [999_999]})
+    assert missing.status_code == 404
+
+
+async def _verify(user, session_maker) -> None:
+    """Marks the user as verified: the analytics routes are for confirmed accounts."""
+    async with session_maker() as session:
+        row = await session.get(UserModel, user.id)
+        row.is_verified = True
+        await session.commit()

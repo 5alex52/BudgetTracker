@@ -328,10 +328,22 @@ export interface SeriesPointDto {
   value?: number
 }
 
+/** One account's own balance curve (`split_by_account=true`, metric=balance). */
+export interface AccountBalanceSeriesDto {
+  account_id: number
+  name: string
+  currency_id: string
+  /** Accounts have no colour of their own: the client tints them by id. */
+  color: string | null
+  points: Array<{ date: string; value: number }>
+}
+
 export interface TimeseriesDto {
   group_by: 'day' | 'week' | 'month' | string
   metric: 'cashflow' | 'balance' | string
   points: SeriesPointDto[]
+  /** Only with `split_by_account=true` and `metric=balance`; null otherwise. */
+  series?: AccountBalanceSeriesDto[] | null
 }
 
 export interface CategoryShareDto {

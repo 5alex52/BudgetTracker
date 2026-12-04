@@ -1,6 +1,7 @@
 """Analytics ViewSet: read-only, so no CRUD methods from the base class."""
 
 from datetime import datetime
+from typing import List
 from typing import Optional
 
 from fastapi import Depends
@@ -33,6 +34,7 @@ class AnalyticsViewSet:
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
         compare: bool = True,
+        account_ids: Optional[List[int]] = None,
         session_maker: async_sessionmaker = Depends(get_async_session_maker),
         **kwargs,
     ) -> AnalyticsSummary:
@@ -41,6 +43,7 @@ class AnalyticsViewSet:
             start_date=start_date,
             end_date=end_date,
             compare=compare,
+            account_ids=account_ids,
             session_maker=session_maker,
         )
 
@@ -53,6 +56,8 @@ class AnalyticsViewSet:
         group_by: str = "day",
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
+        account_ids: Optional[List[int]] = None,
+        split_by_account: bool = False,
         session_maker: async_sessionmaker = Depends(get_async_session_maker),
         **kwargs,
     ) -> TimeseriesResponse:
@@ -62,6 +67,8 @@ class AnalyticsViewSet:
             group_by=group_by,
             start_date=start_date,
             end_date=end_date,
+            account_ids=account_ids,
+            split_by_account=split_by_account,
             session_maker=session_maker,
         )
 
@@ -76,6 +83,7 @@ class AnalyticsViewSet:
         rollup: bool = False,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
+        account_ids: Optional[List[int]] = None,
         session_maker: async_sessionmaker = Depends(get_async_session_maker),
         **kwargs,
     ) -> CategoryShareResponse:
@@ -87,6 +95,7 @@ class AnalyticsViewSet:
             rollup=rollup,
             start_date=start_date,
             end_date=end_date,
+            account_ids=account_ids,
             session_maker=session_maker,
         )
 
@@ -97,6 +106,7 @@ class AnalyticsViewSet:
         user: User,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
+        account_ids: Optional[List[int]] = None,
         session_maker: async_sessionmaker = Depends(get_async_session_maker),
         **kwargs,
     ) -> AccountShareResponse:
@@ -104,6 +114,7 @@ class AnalyticsViewSet:
             user_id=user.id,
             start_date=start_date,
             end_date=end_date,
+            account_ids=account_ids,
             session_maker=session_maker,
         )
 
@@ -116,6 +127,7 @@ class AnalyticsViewSet:
         category_type: Optional[CategoryType] = None,
         rollup: bool = True,
         end_date: Optional[datetime] = None,
+        account_ids: Optional[List[int]] = None,
         session_maker: async_sessionmaker = Depends(get_async_session_maker),
         **kwargs,
     ) -> MatrixResponse:
@@ -125,5 +137,6 @@ class AnalyticsViewSet:
             category_type=category_type,
             rollup=rollup,
             end_date=end_date,
+            account_ids=account_ids,
             session_maker=session_maker,
         )

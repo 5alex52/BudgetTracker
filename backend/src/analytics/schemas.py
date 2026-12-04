@@ -55,10 +55,35 @@ class BalancePoint(BaseModel):
     value: float
 
 
+class AccountBalancePoint(BaseModel):
+    """Balance of a single account at the end of the interval."""
+
+    date: datetime
+    value: float
+
+
+class AccountBalanceSeries(BaseModel):
+    """Balance curve of one account — the per-account split of the balance chart.
+
+    Only filled for ``metric=balance`` with ``split_by_account=true``; the
+    ``color`` is optional and stays empty while accounts have no colour of their
+    own.
+    """
+
+    account_id: int
+    name: str
+    currency_id: str
+    color: Optional[str] = None
+    points: List[AccountBalancePoint] = Field(default_factory=list)
+
+
 class TimeseriesResponse(BaseModel):
     group_by: str
     metric: str
     points: List[Any] = Field(default_factory=list)
+    #: Per-account balance curves. Optional and only present on request, so the
+    #: existing consumers of the chart keep getting the same payload.
+    series: Optional[List[AccountBalanceSeries]] = None
 
 
 class CategoryShare(BaseModel):

@@ -20,6 +20,8 @@ from src.finance.schemas import TransactionType
 from src.finance.utils import normalize_period
 
 from .dao import AnalyticsDAO
+from .schemas import AccountBalancePoint
+from .schemas import AccountBalanceSeries
 from .schemas import AccountShare
 from .schemas import AccountShareResponse
 from .schemas import AnalyticsSummary
@@ -73,33 +75,67 @@ class AnalyticsService:
         return income, expense, count
 
     @classmethod
+    async def _selected_account_ids(
+        cls,
+        user_id,
+        account_ids: Optional[List[int]],
+        session_maker: Optional[async_sessionmaker] = None,
+    ) -> Optional[List[int]]:
+        """Explicit account selection: deduplicate it and check ownership.
+
+        ``None`` means "no explicit selection": the default statistics scope
+        (all accounts except the ones excluded from statistics) stays in force.
+        A foreign or unknown id fails the whole request with 404 — the same
+        answer the rest of the API gives for a record the user does not own — so
+        a report can never change because of somebody else's id. The account
+        flags themselves are not checked here: an explicitly chosen account
+        reaches the report even when it is excluded or archived.
+        """
+        if not account_ids:
+            return None
+        requested = list(dict.fromkeys(int(item) for item in account_ids))
+        maker = _resolve_session_maker(session_maker)
+        async with maker() as session:
+            owned = await AnalyticsDAO.owned_account_ids(session, user_id, requested)
+        if len(owned) != len(requested):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Account not found",
+            )
+        return requested
+
+    @classmethod
     async def summary(
         cls,
         user_id,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
         compare: bool = True,
+        account_ids: Optional[List[int]] = None,
         session_maker: Optional[async_sessionmaker] = None,
     ) -> AnalyticsSummary:
         """Period totals with a one-minute cache.
 
         The Overview page redraws frequently, but the numbers only change after a
         write, so the response lives in Redis and is invalidated on any transaction
-        operation.
+        operation. ``account_ids`` narrows the report to the chosen accounts;
+        an empty list keeps the default statistics scope.
         """
         start_date, end_date = normalize_period(start_date, end_date)
+        selected = await cls._selected_account_ids(user_id, account_ids, session_maker)
         key = Cache.make_key(
             "analytics:summary",
             user=str(user_id),
             start=start_date,
             end=end_date,
             compare=compare,
+            accounts=selected,
         )
         hit = await Cache.get(key)
         if hit is not None:
             return AnalyticsSummary(**hit)
 
-        result = await cls._summary(user_id, start_date, end_date, compare, session_maker)
+        result = await cls._summary(user_id, start_date, end_date, compare, selected, session_maker)
         await Cache.set(key, result.model_dump(), ttl=60)
         return result
 
@@ -110,13 +146,16 @@ class AnalyticsService:
         start_date: Optional[datetime],
         end_date: Optional[datetime],
         compare: bool,
+        account_ids: Optional[List[int]],
         session_maker: Optional[async_sessionmaker],
     ) -> AnalyticsSummary:
         """Calculate period totals without cache."""
         start_date, end_date = normalize_period(start_date, end_date)
         maker = _resolve_session_maker(session_maker)
         async with maker() as session:
-            rows = await AnalyticsDAO.totals_by_type(session, user_id, start_date=start_date, end_date=end_date)
+            rows = await AnalyticsDAO.totals_by_type(
+                session, user_id, start_date=start_date, end_date=end_date, account_ids=account_ids
+            )
             income, expense, count = cls._totals(rows)
 
             previous = None
@@ -125,7 +164,11 @@ class AnalyticsService:
             if compare and start_date is not None and end_date is not None:
                 previous_start, previous_end = cls._previous_period(start_date, end_date)
                 previous_rows = await AnalyticsDAO.totals_by_type(
-                    session, user_id, start_date=previous_start, end_date=previous_end
+                    session,
+                    user_id,
+                    start_date=previous_start,
+                    end_date=previous_end,
+                    account_ids=account_ids,
                 )
                 previous_income, previous_expense, previous_count = cls._totals(previous_rows)
                 previous = PeriodTotals(
@@ -185,10 +228,19 @@ class AnalyticsService:
         group_by: str = "day",
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
+        account_ids: Optional[List[int]] = None,
+        split_by_account: bool = False,
         session_maker: Optional[async_sessionmaker] = None,
     ) -> TimeseriesResponse:
-        """Chart points with a one-minute cache: charts shouldn't hit the DB every time."""
+        """Chart points with a one-minute cache: charts shouldn't hit the DB every time.
+
+        ``account_ids`` narrows the chart to the chosen accounts.
+        ``split_by_account`` additionally returns one balance curve per
+        account (only for ``metric=balance``); the field is optional, so the
+        payload of the existing charts does not change.
+        """
         start_date, end_date = normalize_period(start_date, end_date)
+        selected = await cls._selected_account_ids(user_id, account_ids, session_maker)
         key = Cache.make_key(
             "analytics:timeseries",
             user=str(user_id),
@@ -196,12 +248,23 @@ class AnalyticsService:
             group=group_by,
             start=start_date,
             end=end_date,
+            accounts=selected,
+            split=split_by_account,
         )
         hit = await Cache.get(key)
         if hit is not None:
             return TimeseriesResponse(**hit)
 
-        result = await cls._timeseries(user_id, metric, group_by, start_date, end_date, session_maker)
+        result = await cls._timeseries(
+            user_id,
+            metric,
+            group_by,
+            start_date,
+            end_date,
+            selected,
+            split_by_account,
+            session_maker,
+        )
         await Cache.set(key, result.model_dump(), ttl=60)
         return result
 
@@ -213,6 +276,8 @@ class AnalyticsService:
         group_by: str,
         start_date: Optional[datetime],
         end_date: Optional[datetime],
+        account_ids: Optional[List[int]],
+        split_by_account: bool,
         session_maker: Optional[async_sessionmaker],
     ) -> TimeseriesResponse:
         """Calculate chart points without cache."""
@@ -235,10 +300,23 @@ class AnalyticsService:
         maker = _resolve_session_maker(session_maker)
         async with maker() as session:
             if metric == "balance":
-                return await cls._balance_series(session, user_id, group_by, start_date, end_date)
+                return await cls._balance_series(
+                    session,
+                    user_id,
+                    group_by,
+                    start_date,
+                    end_date,
+                    account_ids,
+                    split_by_account,
+                )
 
             rows = await AnalyticsDAO.series_by_bucket(
-                session, user_id, group_by, start_date=start_date, end_date=end_date
+                session,
+                user_id,
+                group_by,
+                start_date=start_date,
+                end_date=end_date,
+                account_ids=account_ids,
             )
             points: dict = {}
             for row in rows:
@@ -256,7 +334,16 @@ class AnalyticsService:
             return TimeseriesResponse(group_by=group_by, metric=metric, points=ordered)
 
     @classmethod
-    async def _balance_series(cls, session, user_id, group_by, start_date, end_date) -> TimeseriesResponse:
+    async def _balance_series(
+        cls,
+        session,
+        user_id,
+        group_by,
+        start_date,
+        end_date,
+        account_ids: Optional[List[int]] = None,
+        split_by_account: bool = False,
+    ) -> TimeseriesResponse:
         """Balance at the end of the interval: current balance minus everything that happened after.
 
         Crypto wallet-accounts enter the curve by their daily snapshot value:
@@ -264,28 +351,136 @@ class AnalyticsService:
         swaps it for that day's value (days before the first snapshot carry the
         earliest known snapshot backward as an opening balance). No crypto →
         identical math as before.
+
+        With ``split_by_account`` the response also carries that curve per
+        account. The total keeps its own (already published) maths, so nothing
+        changes for the existing consumers.
         """
         from src.crypto.service import crypto_balance_base, crypto_daily_value_base
 
-        current_total = await AnalyticsDAO.total_balance_base(session, user_id)
-        rows = await AnalyticsDAO.balances_by_bucket(session, user_id, group_by, start_date, end_date)
-        after = await AnalyticsDAO.signed_total_after(session, user_id, end_date)
+        selected = set(account_ids) if account_ids else None
+        current_total = await AnalyticsDAO.total_balance_base(session, user_id, account_ids=account_ids)
+        rows = await AnalyticsDAO.balances_by_bucket(
+            session, user_id, group_by, start_date, end_date, account_ids=account_ids
+        )
+        after = await AnalyticsDAO.signed_total_after(session, user_id, end_date, account_ids=account_ids)
 
         bounds = cls._bucket_bounds(group_by, start_date, end_date)
         bucket_days = [bound.date() for bound in bounds]
         crypto_by_day = await crypto_daily_value_base(session, user_id, bucket_days)
-        crypto_now = await crypto_balance_base(session, user_id)
+        covered = {account_id for per_day in crypto_by_day.values() for account_id in per_day}
+        account_rows: List = []
+        if split_by_account or selected is not None:
+            account_rows = await AnalyticsDAO.account_balances_base(session, user_id, account_ids)
+        if selected is None:
+            crypto_now = await crypto_balance_base(session, user_id)
+        else:
+            # Only the chosen crypto accounts move with the curve: their current
+            # balances are the "now" side of the per-day snapshot restatement.
+            crypto_now = sum(
+                float(row.balance_base)
+                for row in account_rows
+                if row.crypto_kind is not None and row.account_id in covered
+            )
+
+        def crypto_at(day) -> float:
+            values = crypto_by_day.get(day, {})
+            if selected is None:
+                return float(sum(values.values()))
+            return float(sum(value for account_id, value in values.items() if account_id in selected))
 
         deltas = {row.bucket: float(row.total) for row in rows}
         points: List[BalancePoint] = []
         tail = after
         for bound in reversed(bounds):
-            crypto_at_day = float(sum(crypto_by_day.get(bound.date(), {}).values()))
+            crypto_at_day = crypto_at(bound.date())
             value = current_total - tail + crypto_at_day - crypto_now
             points.append(BalancePoint(date=bound, value=round(value, 2)))
             tail += deltas.get(bound, 0.0)
         points.reverse()
-        return TimeseriesResponse(group_by=group_by, metric="balance", points=points)
+
+        series = None
+        if split_by_account:
+            series = await cls._accounts_balance_series(
+                session,
+                user_id,
+                group_by,
+                start_date,
+                end_date,
+                account_rows,
+                crypto_by_day,
+                account_ids,
+            )
+        return TimeseriesResponse(group_by=group_by, metric="balance", points=points, series=series)
+
+    @classmethod
+    async def _accounts_balance_series(
+        cls,
+        session,
+        user_id,
+        group_by: str,
+        start_date: datetime,
+        end_date: datetime,
+        account_rows: List,
+        crypto_by_day: dict,
+        account_ids: Optional[List[int]] = None,
+    ) -> List[AccountBalanceSeries]:
+        """Balance of every account at the end of each interval.
+
+        The same "current balance minus what happened later" idea as the total
+        curve, but the transfer leg is counted on both sides — see
+        ``AnalyticsDAO.account_balance_deltas``. A transfer changes the balances
+        of two accounts without changing the total, so the total curve can skip
+        it while the per-account curves cannot.
+        """
+        bucket_rows = await AnalyticsDAO.account_balance_deltas(
+            session,
+            user_id,
+            start_date=start_date,
+            end_date=end_date,
+            account_ids=account_ids,
+            group_by=group_by,
+        )
+        later_rows = await AnalyticsDAO.account_balance_deltas(
+            session,
+            user_id,
+            start_date=end_date + timedelta(microseconds=1),
+            account_ids=account_ids,
+        )
+        deltas: dict = {}
+        for bucket, account_id, total in bucket_rows:
+            key = (account_id, bucket)
+            deltas[key] = deltas.get(key, 0.0) + total
+        later: dict = {}
+        for _bucket, account_id, total in later_rows:
+            later[account_id] = later.get(account_id, 0.0) + total
+
+        covered = {account_id for per_day in crypto_by_day.values() for account_id in per_day}
+        bounds = cls._bucket_bounds(group_by, start_date, end_date)
+        series: List[AccountBalanceSeries] = []
+        for account in account_rows:
+            balance_now = float(account.balance_base)
+            # A synced crypto account's current balance already is today's crypto
+            # value: the bucket swaps it for that day's snapshot value.
+            restated = account.crypto_kind is not None and account.account_id in covered
+            tail = later.get(account.account_id, 0.0)
+            points: List[AccountBalancePoint] = []
+            for bound in reversed(bounds):
+                snapshot = float(crypto_by_day.get(bound.date(), {}).get(account.account_id, 0.0)) if restated else 0.0
+                value = balance_now - tail + snapshot - (balance_now if restated else 0.0)
+                points.append(AccountBalancePoint(date=bound, value=round(value, 2)))
+                tail += deltas.get((account.account_id, bound), 0.0)
+            points.reverse()
+            series.append(
+                AccountBalanceSeries(
+                    account_id=account.account_id,
+                    name=account.name,
+                    currency_id=account.currency_id,
+                    color=None,
+                    points=points,
+                )
+            )
+        return series
 
     @classmethod
     async def by_category(
@@ -297,10 +492,15 @@ class AnalyticsService:
         rollup: bool = False,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
+        account_ids: Optional[List[int]] = None,
         session_maker: Optional[async_sessionmaker] = None,
     ) -> CategoryShareResponse:
-        """Category shares for the period with a one-minute cache."""
+        """Category shares for the period with a one-minute cache.
+
+        ``account_ids`` narrows the breakdown to the chosen accounts.
+        """
         start_date, end_date = normalize_period(start_date, end_date)
+        selected = await cls._selected_account_ids(user_id, account_ids, session_maker)
         key = Cache.make_key(
             "analytics:by-category",
             user=str(user_id),
@@ -310,6 +510,7 @@ class AnalyticsService:
             rollup=rollup,
             start=start_date,
             end=end_date,
+            accounts=selected,
         )
         hit = await Cache.get(key)
         if hit is not None:
@@ -323,6 +524,7 @@ class AnalyticsService:
             rollup,
             start_date,
             end_date,
+            selected,
             session_maker,
         )
         await Cache.set(key, result.model_dump(), ttl=60)
@@ -338,6 +540,7 @@ class AnalyticsService:
         rollup: bool,
         start_date: Optional[datetime],
         end_date: Optional[datetime],
+        account_ids: Optional[List[int]],
         session_maker: Optional[async_sessionmaker],
     ) -> CategoryShareResponse:
         """Calculate category shares without cache."""
@@ -365,6 +568,7 @@ class AnalyticsService:
                 end_date=end_date,
                 category_type=category_type,
                 rollup=rollup,
+                account_ids=account_ids,
             )
 
         items: List[CategoryShare] = []
@@ -399,13 +603,24 @@ class AnalyticsService:
         user_id,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
+        account_ids: Optional[List[int]] = None,
         session_maker: Optional[async_sessionmaker] = None,
     ) -> AccountShareResponse:
-        """Account turnover for the period."""
+        """Account turnover for the period.
+
+        ``account_ids`` narrows the report to the chosen accounts.
+        """
         start_date, end_date = normalize_period(start_date, end_date)
+        selected = await cls._selected_account_ids(user_id, account_ids, session_maker)
         maker = _resolve_session_maker(session_maker)
         async with maker() as session:
-            rows = await AnalyticsDAO.totals_by_account(session, user_id, start_date=start_date, end_date=end_date)
+            rows = await AnalyticsDAO.totals_by_account(
+                session,
+                user_id,
+                start_date=start_date,
+                end_date=end_date,
+                account_ids=selected,
+            )
         items = [
             AccountShare(
                 account_id=row.account_id,
@@ -428,9 +643,13 @@ class AnalyticsService:
         category_type: Optional[CategoryType] = None,
         rollup: bool = True,
         end_date: Optional[datetime] = None,
+        account_ids: Optional[List[int]] = None,
         session_maker: Optional[async_sessionmaker] = None,
     ) -> MatrixResponse:
-        """Categories × months report for the Analytics page."""
+        """Categories × months report for the Analytics page.
+
+        ``account_ids`` narrows the report to the chosen accounts.
+        """
         if months < 1 or months > 36:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -442,6 +661,7 @@ class AnalyticsService:
             first_month = (first_month - timedelta(days=1)).replace(day=1)
         start_date = first_month
 
+        selected = await cls._selected_account_ids(user_id, account_ids, session_maker)
         maker = _resolve_session_maker(session_maker)
         async with maker() as session:
             categories = await CategoryDAO.find_all_by_user(session, user_id, limit=500)
@@ -453,6 +673,7 @@ class AnalyticsService:
                 end_date=end_date,
                 category_type=category_type,
                 rollup=rollup,
+                account_ids=selected,
             )
         by_id = {category.id: category for category in categories}
 

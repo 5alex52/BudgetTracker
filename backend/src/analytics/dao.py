@@ -15,6 +15,7 @@ from sqlalchemy import func
 from sqlalchemy import Select
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from src.finance.dao import CurrencyDAO
 from src.finance.dao import UserCurrencyRateDAO
 from src.finance.models import AccountModel
@@ -77,12 +78,49 @@ class AnalyticsDAO:
         return func.coalesce(override, CurrencyModel.exchange_rate_to_base)
 
     @classmethod
-    def _statistics_condition(cls) -> tuple:
-        """Conditions for "participates in statistics": account not excluded and record not hidden by rule."""
-        return (
-            AccountModel.is_excluded.is_(False),
-            TransactionModel.is_excluded.is_(False),
+    def _statistics_condition(cls, account_ids: Optional[Sequence[int]] = None) -> tuple:
+        """Conditions for "participates in statistics".
+
+        By default the account must not be marked "excluded from statistics".
+        An explicit account selection lifts that flag: the user picked the
+        account by hand, so it must reach the report even when it is excluded.
+        Records hidden by rule are skipped either way, and archived accounts
+        stay available in both modes.
+        """
+        conditions = [TransactionModel.is_excluded.is_(False)]
+        if not account_ids:
+            conditions.insert(0, AccountModel.is_excluded.is_(False))
+        return tuple(conditions)
+
+    @classmethod
+    def _account_condition(cls, account_ids: Optional[Sequence[int]] = None) -> tuple:
+        """Account-level filter for balance queries.
+
+        Without an explicit selection the statistics rule applies (archived
+        accounts count, excluded ones do not); with one the report covers
+        exactly the chosen accounts, whatever their flags are.
+        """
+        if account_ids:
+            return (AccountModel.id.in_(list(account_ids)),)
+        return (AccountModel.is_excluded.is_(False),)
+
+    @classmethod
+    async def owned_account_ids(cls, session: AsyncSession, user_id, account_ids: Sequence[int]) -> List[int]:
+        """Which of the requested accounts belong to the user.
+
+        An explicit account filter must never reach somebody else's data, so the
+        service checks ownership before using the list and answers 404 for the
+        whole request when a single id is foreign (the same answer the rest of
+        the API gives for a record the user does not own).
+        """
+        if not account_ids:
+            return []
+        stmt = select(AccountModel.id).where(
+            AccountModel.user_id == user_id,
+            AccountModel.id.in_(list(account_ids)),
         )
+        result = await session.execute(stmt)
+        return [int(item) for item in result.scalars().all()]
 
     @classmethod
     def _scope(
@@ -135,7 +173,7 @@ class AnalyticsDAO:
             )
         )
         if only_statistics:
-            stmt = stmt.where(*cls._statistics_condition())
+            stmt = stmt.where(*cls._statistics_condition(account_ids))
         if start_date is not None:
             stmt = stmt.where(TransactionModel.date >= start_date)
         if end_date is not None:
@@ -149,11 +187,17 @@ class AnalyticsDAO:
         return stmt
 
     @classmethod
-    async def total_balance_base(cls, session: AsyncSession, user_id) -> float:
+    async def total_balance_base(
+        cls,
+        session: AsyncSession,
+        user_id,
+        account_ids: Optional[Sequence[int]] = None,
+    ) -> float:
         """Sum of account balances in the base currency — the starting point for the balance chart.
 
         Crypto wallets are accounts whose balance is maintained by sync, so they
         already live in this sum; the history view restates them per day below.
+        An explicit ``account_ids`` narrows the sum to exactly those accounts.
         """
         base_rate = await cls._base_rate(session, user_id)
         divisor = base_rate if base_rate and base_rate > 0 else 1.0
@@ -171,8 +215,9 @@ class AnalyticsDAO:
                 AccountModel.user_id == user_id,
                 # Archived accounts participate in statistics — the user can
                 # view totals for any period. Accounts excluded from statistics
-                # do not affect either balance or turnover.
-                AccountModel.is_excluded.is_(False),
+                # do not affect either balance or turnover unless the user
+                # picked them explicitly.
+                *cls._account_condition(account_ids),
             )
         )
         result = await session.execute(stmt)
@@ -221,8 +266,9 @@ class AnalyticsDAO:
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
         only_statistics: bool = True,
+        account_ids: Optional[Sequence[int]] = None,
     ) -> List:
-        """Income and expense by day/week/month."""
+        """Income and expense by day/week/month (optionally for the chosen accounts only)."""
         base_rate = await cls._base_rate(session, user_id)
         divisor = base_rate if base_rate and base_rate > 0 else 1.0
         rate = cls._effective_rate(user_id, CurrencyModel.code)
@@ -247,11 +293,13 @@ class AnalyticsDAO:
             )
         )
         if only_statistics:
-            stmt = stmt.where(*cls._statistics_condition())
+            stmt = stmt.where(*cls._statistics_condition(account_ids))
         if start_date is not None:
             stmt = stmt.where(TransactionModel.date >= start_date)
         if end_date is not None:
             stmt = stmt.where(TransactionModel.date <= end_date)
+        if account_ids:
+            stmt = stmt.where(TransactionModel.account_id.in_(list(account_ids)))
         stmt = stmt.group_by(when, TransactionModel.type).order_by(when)
         result = await session.execute(stmt)
         return list(result.all())
@@ -265,8 +313,15 @@ class AnalyticsDAO:
         start_date: datetime,
         end_date: datetime,
         only_statistics: bool = True,
+        account_ids: Optional[Sequence[int]] = None,
     ) -> List:
-        """Signed turnover by bucket — used to build the balance curve."""
+        """Signed turnover by bucket — used to build the balance curve.
+
+        Transfers are skipped: between the user's own accounts they change the
+        balances but not the total, so for the total curve they cancel out. The
+        per-account curves are built by ``account_balance_deltas``, which keeps
+        both legs.
+        """
         base_rate = await cls._base_rate(session, user_id)
         divisor = base_rate if base_rate and base_rate > 0 else 1.0
         rate = cls._effective_rate(user_id, CurrencyModel.code)
@@ -294,7 +349,9 @@ class AnalyticsDAO:
             )
         )
         if only_statistics:
-            stmt = stmt.where(*cls._statistics_condition())
+            stmt = stmt.where(*cls._statistics_condition(account_ids))
+        if account_ids:
+            stmt = stmt.where(TransactionModel.account_id.in_(list(account_ids)))
         stmt = stmt.group_by(when).order_by(when)
         result = await session.execute(stmt)
         return list(result.all())
@@ -306,8 +363,9 @@ class AnalyticsDAO:
         user_id,
         moment: datetime,
         only_statistics: bool = True,
+        account_ids: Optional[Sequence[int]] = None,
     ) -> float:
-        """Total signed turnover after the given moment."""
+        """Total signed turnover after the given moment (optionally for the chosen accounts)."""
         base_rate = await cls._base_rate(session, user_id)
         divisor = base_rate if base_rate and base_rate > 0 else 1.0
         rate = cls._effective_rate(user_id, CurrencyModel.code)
@@ -332,9 +390,167 @@ class AnalyticsDAO:
             )
         )
         if only_statistics:
-            stmt = stmt.where(*cls._statistics_condition())
+            stmt = stmt.where(*cls._statistics_condition(account_ids))
+        if account_ids:
+            stmt = stmt.where(TransactionModel.account_id.in_(list(account_ids)))
         result = await session.execute(stmt)
         return float(result.scalar() or 0.0)
+
+    @classmethod
+    async def account_balances_base(
+        cls,
+        session: AsyncSession,
+        user_id,
+        account_ids: Optional[Sequence[int]] = None,
+    ) -> List:
+        """Current balance of every account in scope, in the base currency.
+
+        The per-account chart starts from these figures and walks backwards, the
+        same way the total balance curve does. An explicit ``account_ids`` keeps
+        exactly the chosen accounts — archived and "excluded from statistics"
+        ones included.
+        """
+        base_rate = await cls._base_rate(session, user_id)
+        divisor = base_rate if base_rate and base_rate > 0 else 1.0
+        rate = cls._effective_rate(user_id, CurrencyModel.code)
+        stmt = (
+            select(
+                AccountModel.id.label("account_id"),
+                AccountModel.name.label("name"),
+                AccountModel.currency_id.label("currency_id"),
+                AccountModel.crypto_kind.label("crypto_kind"),
+                AccountModel.is_excluded.label("is_excluded"),
+                (AccountModel.balance * rate / divisor).label("balance_base"),
+            )
+            .select_from(AccountModel)
+            .join(CurrencyModel, AccountModel.currency_id == CurrencyModel.code)
+            .where(
+                AccountModel.user_id == user_id,
+                *cls._account_condition(account_ids),
+            )
+            .order_by(AccountModel.sort_order, AccountModel.id)
+        )
+        result = await session.execute(stmt)
+        return list(result.all())
+
+    @classmethod
+    async def account_balance_deltas(
+        cls,
+        session: AsyncSession,
+        user_id,
+        start_date: Optional[datetime] = None,
+        end_date: Optional[datetime] = None,
+        account_ids: Optional[Sequence[int]] = None,
+        group_by: Optional[str] = None,
+        only_statistics: bool = True,
+    ) -> List:
+        """Per-account change of the account balance in the base currency.
+
+        Unlike ``balances_by_bucket`` this keeps both legs of a transfer: the
+        record sits on the source account, while the destination receives its
+        own (possibly converted) amount. In the total curve the two cancel out,
+        which is why the total series skips transfers altogether; a per-account
+        curve needs both halves, otherwise the lines of the two accounts
+        involved drift away from their real balances.
+
+        Returns ``(bucket, account_id, total)`` rows; ``bucket`` is ``None`` when
+        ``group_by`` is not requested. An empty result means "nothing happened".
+        """
+        base_rate = await cls._base_rate(session, user_id)
+        divisor = base_rate if base_rate and base_rate > 0 else 1.0
+        rate = cls._effective_rate(user_id, CurrencyModel.code)
+        signed = case(
+            (TransactionModel.type == TransactionType.INCOME, TransactionModel.amount),
+            else_=-TransactionModel.amount,
+        )
+        bucket = func.date_trunc(group_by, TransactionModel.date) if group_by else None
+
+        # Outgoing side: what left (or arrived at) the account the record belongs to.
+        outgoing_columns = [
+            TransactionModel.account_id.label("account_id"),
+            func.coalesce(func.sum(signed * rate / divisor), 0.0).label("total"),
+        ]
+        outgoing_groups = [TransactionModel.account_id]
+        if bucket is not None:
+            outgoing_columns.insert(0, bucket.label("bucket"))
+            outgoing_groups.insert(0, bucket)
+        outgoing = (
+            select(*outgoing_columns)
+            .select_from(TransactionModel)
+            .join(AccountModel, TransactionModel.account_id == AccountModel.id)
+            .join(CurrencyModel, TransactionModel.currency_id == CurrencyModel.code)
+            .where(AccountModel.user_id == user_id)
+            .group_by(*outgoing_groups)
+        )
+        if only_statistics:
+            outgoing = outgoing.where(*cls._statistics_condition(account_ids))
+        if start_date is not None:
+            outgoing = outgoing.where(TransactionModel.date >= start_date)
+        if end_date is not None:
+            outgoing = outgoing.where(TransactionModel.date <= end_date)
+        if account_ids:
+            outgoing = outgoing.where(TransactionModel.account_id.in_(list(account_ids)))
+
+        # Incoming side: the transfer credit landing on the destination account.
+        dest_account = aliased(AccountModel)
+        dest_currency = aliased(CurrencyModel)
+        dest_override = (
+            select(UserCurrencyRateModel.rate)
+            .where(
+                UserCurrencyRateModel.user_id == user_id,
+                UserCurrencyRateModel.code == dest_account.currency_id,
+            )
+            .scalar_subquery()
+        )
+        dest_rate = func.coalesce(dest_override, dest_currency.exchange_rate_to_base)
+        # The credit is `transfer_amount` in the destination currency, or the
+        # source amount converted by the personal rates. Multiplying by the
+        # destination rate brings it back to the base currency, so the converted
+        # branch reduces to the source rate.
+        credit_base = (
+            func.coalesce(
+                TransactionModel.transfer_amount * dest_rate,
+                TransactionModel.amount * rate,
+            )
+            / divisor
+        )
+        incoming_columns = [
+            TransactionModel.transfer_account_id.label("account_id"),
+            func.coalesce(func.sum(credit_base), 0.0).label("total"),
+        ]
+        incoming_groups = [TransactionModel.transfer_account_id]
+        if bucket is not None:
+            incoming_columns.insert(0, bucket.label("bucket"))
+            incoming_groups.insert(0, bucket)
+        incoming = (
+            select(*incoming_columns)
+            .select_from(TransactionModel)
+            .join(AccountModel, TransactionModel.account_id == AccountModel.id)
+            .join(CurrencyModel, TransactionModel.currency_id == CurrencyModel.code)
+            .join(dest_account, TransactionModel.transfer_account_id == dest_account.id)
+            .join(dest_currency, dest_account.currency_id == dest_currency.code)
+            .where(
+                AccountModel.user_id == user_id,
+                dest_account.user_id == user_id,
+                TransactionModel.type == TransactionType.TRANSFER,
+            )
+            .group_by(*incoming_groups)
+        )
+        if only_statistics:
+            incoming = incoming.where(TransactionModel.is_excluded.is_(False))
+        if start_date is not None:
+            incoming = incoming.where(TransactionModel.date >= start_date)
+        if end_date is not None:
+            incoming = incoming.where(TransactionModel.date <= end_date)
+        if account_ids:
+            incoming = incoming.where(TransactionModel.transfer_account_id.in_(list(account_ids)))
+
+        rows: List = []
+        for row in (await session.execute(outgoing)).all():
+            rows.append((row.bucket if bucket is not None else None, int(row.account_id), float(row.total)))
+        for row in (await session.execute(incoming)).all():
+            rows.append((row.bucket if bucket is not None else None, int(row.account_id), float(row.total)))
+        return rows
 
     @classmethod
     async def totals_by_category(
@@ -346,6 +562,7 @@ class AnalyticsDAO:
         category_type: Optional[CategoryType] = None,
         rollup: bool = False,
         only_statistics: bool = True,
+        account_ids: Optional[Sequence[int]] = None,
     ) -> List:
         """Totals by category; ``rollup`` folds subcategories into the parent."""
         base_rate = await cls._base_rate(session, user_id)
@@ -355,6 +572,7 @@ class AnalyticsDAO:
             end_date,
             category_type=category_type,
             only_statistics=only_statistics,
+            account_ids=account_ids,
             base_rate=base_rate,
         ).subquery()
         total = func.coalesce(func.sum(scope.c.amount_base), 0.0).label("total")
@@ -397,14 +615,16 @@ class AnalyticsDAO:
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
         only_statistics: bool = True,
+        account_ids: Optional[Sequence[int]] = None,
     ) -> List:
-        """Account turnover for the period."""
+        """Account turnover for the period (optionally only for the chosen accounts)."""
         base_rate = await cls._base_rate(session, user_id)
         scope = cls._scope(
             user_id,
             start_date,
             end_date,
             only_statistics=only_statistics,
+            account_ids=account_ids,
             base_rate=base_rate,
         ).subquery()
         income = func.coalesce(

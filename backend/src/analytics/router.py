@@ -1,6 +1,7 @@
 """Analytics HTTP layer: GET-only endpoints."""
 
 from datetime import datetime
+from typing import List
 from typing import Optional
 
 from fastapi import APIRouter
@@ -31,6 +32,10 @@ async def get_analytics_summary(
     start_date: Optional[datetime] = Query(None, description="Period start"),
     end_date: Optional[datetime] = Query(None, description="Period end"),
     compare: bool = Query(True, description="Compare with the previous period of the same length"),
+    account_ids: List[int] = Query(
+        default_factory=list,
+        description="Only these accounts: an explicitly chosen account counts even if excluded from statistics",
+    ),
     session_maker: async_sessionmaker = Depends(get_async_session_maker),
 ) -> AnalyticsSummary:
     """Income, expense and net for the period in the base currency."""
@@ -40,6 +45,7 @@ async def get_analytics_summary(
         start_date=start_date,
         end_date=end_date,
         compare=compare,
+        account_ids=account_ids,
         session_maker=session_maker,
     )
 
@@ -52,6 +58,11 @@ async def get_analytics_timeseries(
     group_by: str = Query("day", pattern="^(day|week|month)$", description="Grouping step"),
     start_date: Optional[datetime] = Query(None, description="Period start"),
     end_date: Optional[datetime] = Query(None, description="Period end"),
+    account_ids: List[int] = Query(
+        default_factory=list,
+        description="Only these accounts: an explicitly chosen account counts even if excluded from statistics",
+    ),
+    split_by_account: bool = Query(False, description="Add one balance curve per account (metric=balance)"),
     session_maker: async_sessionmaker = Depends(get_async_session_maker),
 ) -> TimeseriesResponse:
     """Series for Overview charts: cash flow or balance by interval."""
@@ -62,6 +73,8 @@ async def get_analytics_timeseries(
         group_by=group_by,
         start_date=start_date,
         end_date=end_date,
+        account_ids=account_ids,
+        split_by_account=split_by_account,
         session_maker=session_maker,
     )
 
@@ -76,6 +89,10 @@ async def get_analytics_by_category(
     rollup: bool = Query(False, description="Roll up subcategories into parent categories"),
     start_date: Optional[datetime] = Query(None),
     end_date: Optional[datetime] = Query(None),
+    account_ids: List[int] = Query(
+        default_factory=list,
+        description="Only these accounts: an explicitly chosen account counts even if excluded from statistics",
+    ),
     session_maker: async_sessionmaker = Depends(get_async_session_maker),
 ) -> CategoryShareResponse:
     """Category shares in expenses or income for the period."""
@@ -88,6 +105,7 @@ async def get_analytics_by_category(
         rollup=rollup,
         start_date=start_date,
         end_date=end_date,
+        account_ids=account_ids,
         session_maker=session_maker,
     )
 
@@ -98,6 +116,10 @@ async def get_analytics_by_account(
     user: CurrentUser,
     start_date: Optional[datetime] = Query(None),
     end_date: Optional[datetime] = Query(None),
+    account_ids: List[int] = Query(
+        default_factory=list,
+        description="Only these accounts: an explicitly chosen account counts even if excluded from statistics",
+    ),
     session_maker: async_sessionmaker = Depends(get_async_session_maker),
 ) -> AccountShareResponse:
     """Account turnover for the period."""
@@ -106,6 +128,7 @@ async def get_analytics_by_account(
         user=user,
         start_date=start_date,
         end_date=end_date,
+        account_ids=account_ids,
         session_maker=session_maker,
     )
 
@@ -118,6 +141,10 @@ async def get_analytics_matrix(
     transaction_type: Optional[TransactionType] = Query(None, description="Record type"),
     rollup: bool = Query(True, description="Roll up subcategories into parent categories"),
     end_date: Optional[datetime] = Query(None, description="Last day of the report"),
+    account_ids: List[int] = Query(
+        default_factory=list,
+        description="Only these accounts: an explicitly chosen account counts even if excluded from statistics",
+    ),
     session_maker: async_sessionmaker = Depends(get_async_session_maker),
 ) -> MatrixResponse:
     """Categories × months report for the analytics page."""
@@ -128,5 +155,6 @@ async def get_analytics_matrix(
         category_type=(CategoryType(transaction_type.value) if transaction_type else None),
         rollup=rollup,
         end_date=end_date,
+        account_ids=account_ids,
         session_maker=session_maker,
     )
