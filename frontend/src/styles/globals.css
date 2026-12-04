@@ -23,11 +23,12 @@
     min-height: 100dvh;
   }
 
-  /* Focus: always visible, consistent across the app */
+  /* Focus: always visible, consistent across the app.
+     No border-radius here: the outline already follows the element's own radius,
+     and forcing one made pills and segments change shape on focus. */
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: var(--focus-offset);
-    border-radius: var(--radius-xs);
   }
 
   ::selection {
@@ -53,14 +54,45 @@
     background-clip: content-box;
   }
 
+  /*
+   * Reduced motion: movement goes, cross-fades stay.
+   * Transitions and animations are shortened (not zeroed) only where they move
+   * something — transform/translate/scale/rotate. Opacity and color keep their
+   * durations, so overlays still fade in and out instead of blinking.
+   */
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
-      animation-duration: 1ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 1ms !important;
       scroll-behavior: auto !important;
+      transition-duration: var(--dur-fast) !important;
+    }
+
+    [class*='origin-'],
+    [data-state] {
+      transform: none;
+    }
+
+    /* Enter/exit only fade: no slide, no zoom */
+    [class*='slide-in-'],
+    [class*='slide-out-'],
+    [class*='zoom-in-'],
+    [class*='zoom-out-'],
+    [class*='animate-in'],
+    [class*='animate-out'] {
+      --tw-enter-translate-x: 0 !important;
+      --tw-enter-translate-y: 0 !important;
+      --tw-exit-translate-x: 0 !important;
+      --tw-exit-translate-y: 0 !important;
+      --tw-enter-scale: 1 !important;
+      --tw-exit-scale: 1 !important;
+      --tw-enter-rotate: 0 !important;
+      --tw-exit-rotate: 0 !important;
+    }
+
+    .skeleton {
+      animation: none !important;
     }
   }
 }
@@ -292,6 +324,133 @@
     border: 1px solid var(--card-border);
     box-shadow: var(--card-shadow);
     border-radius: var(--radius-lg);
+  }
+
+  /* Reserved height for a card that may render empty, loading or filled.
+     Without it the card collapses to the height of the EmptyState (~130 px)
+     against ~228 px when filled, and every switch loading → data → empty makes
+     the page jump under the card and hands a new height to the Stage. The
+     value sits between the two so neither state can move the layout. A card
+     that opts out (a table, a dense list) simply doesn't get the class; the
+     page-level rule below covers the common card. */
+  :root {
+    --card-min-h: 220px;
+  }
+
+  .content-card--reserved {
+    min-height: var(--card-min-h);
+  }
+
+  /* A card that answers the pointer: the material strengthens rather than the
+     card lifting. Only the shadow, the edge and the surface tint change — the
+     text colour, the padding and the box height stay exactly where they are,
+     so nothing reflows and no contrast ratio moves.
+     Hover is gated by tailwind's (hover: hover) and (pointer: fine) gate in
+     the markup; touch screens therefore never keep the strengthened state, and
+     the rest of the rule is inert for them. */
+  .material-card {
+    transition:
+      box-shadow var(--dur-base) var(--ease-out),
+      border-color var(--dur-base) var(--ease-out),
+      background-color var(--dur-base) var(--ease-out);
+  }
+
+  .material-card:hover {
+    background-color: var(--glass-bg-regular);
+    border-color: var(--border-strong);
+    box-shadow: var(--glass-shadow-md);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .material-card {
+      transition: none;
+    }
+  }
+
+  /* -------------------------- Loading placeholder -------------------------- */
+  /* A block of "not loaded yet" content: surface-2 → surface-3 with a soft sheen.
+     Motion is a background-position drift, so it stops under reduced motion. */
+  .skeleton {
+    position: relative;
+    display: block;
+    border-radius: var(--radius-xs);
+    background-color: var(--surface-2);
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--surface-3) 45%,
+      var(--surface-3) 55%,
+      transparent 100%
+    );
+    background-size: 220% 100%;
+    background-repeat: no-repeat;
+    animation: skeleton-shimmer 1.6s var(--ease-in-out) infinite;
+  }
+
+  .skeleton--pill {
+    border-radius: var(--radius-pill);
+  }
+
+  .skeleton--circle {
+    border-radius: 50%;
+  }
+
+  @keyframes skeleton-shimmer {
+    from {
+      background-position: 120% 0;
+    }
+    to {
+      background-position: -60% 0;
+    }
+  }
+
+  /* ------------------------- Primary button glint -------------------------- */
+  /* An inner top highlight plus the faintest top-down gradient: reads as a
+     lit edge, not as a different fill. */
+  .btn-primary-gloss {
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 62%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+
+  .btn-primary-gloss:hover {
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 62%);
+  }
+
+  /* ------------------------ Scroll edge under the bar ---------------------- */
+  /* Content scrolling out under the floating top bar fades, instead of being
+     cut by the bar's edge. Pure CSS, no JS scroll listener. */
+  .scroll-edge-top {
+    position: relative;
+  }
+
+  .scroll-edge-top::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: calc(-1 * var(--scroll-edge-h, 14px));
+    height: var(--scroll-edge-h, 14px);
+    pointer-events: none;
+    background: linear-gradient(to top, transparent, var(--bg-base) 82%);
+    opacity: var(--scroll-edge-opacity, 0.55);
+  }
+
+  /* ---------------------------- Touch targets ------------------------------ */
+  /* Visible size stays as designed; the finger gets 44×44 through a pseudo-element.
+     Requires position: relative on the element (set in the components). */
+  @media (pointer: coarse) {
+    .touch-target {
+      position: relative;
+    }
+
+    .touch-target::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
   }
 }
 

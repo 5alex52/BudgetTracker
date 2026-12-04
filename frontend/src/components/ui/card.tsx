@@ -1,30 +1,43 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/__shared__/utils/cn'
+import { FadeIn } from '@/components/motion'
 
 /**
  * Content card. IMPORTANT: no glass — content doesn't get backdrop-filter.
  * Outer radius 18, inner blocks use --radius-nest-3.
+ *
+ * Motion: by default a card is a static surface. Page blocks animate through
+ * Stage / FadeIn / PageEnter, and layout is measured while the page is already
+ * laid out — a per-card own animation would move the grid for half a second
+ * (and a shared-layout pill in that grid would chase it, see MP-06).
+ * Opt in with animateEnter only for a card that must announce itself.
  */
-export function Card({
-  children,
-  className,
-  as: Tag = 'section',
-  ...rest
-}: {
+export type CardProps = {
   children: ReactNode
   className?: string
   as?: 'section' | 'div' | 'article'
-} & Omit<React.ComponentPropsWithoutRef<'section'>, 'children' | 'className'>) {
+  /** Fade + 8 px rise on mount. Off by default: page blocks own the motion. */
+  animateEnter?: boolean
+} & Omit<React.ComponentPropsWithoutRef<'section'>, 'children' | 'className'>
+
+export function Card({ children, className, as: Tag = 'section', animateEnter = false, ...rest }: CardProps) {
+  const classes = cn('content-card p-5', className)
+  if (!animateEnter) {
+    return (
+      <Tag {...rest} className={classes}>
+        {children}
+      </Tag>
+    )
+  }
+
   return (
-    <Tag
+    <FadeIn
+      as={Tag === 'div' ? 'div' : Tag === 'article' ? 'article' : 'section'}
+      className={classes}
       {...rest}
-      className={cn(
-        'content-card p-5',
-        className,
-      )}
     >
       {children}
-    </Tag>
+    </FadeIn>
   )
 }
 

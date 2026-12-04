@@ -1,8 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Archive, Bitcoin, ChevronDown, ChevronUp, EyeOff, MoreHorizontal, Plus } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { Archive, Bitcoin, ChevronDown, ChevronUp, EyeOff, MoreHorizontal, Plus, Wallet } from 'lucide-react'
 import { useI18n, type TranslationKey } from '@/i18n'
 import { cn } from '@/__shared__/utils/cn'
 import { useNavigate } from 'react-router-dom'
+import { spring } from '@/__shared__/motion'
+import { Pressable } from '@/components/motion'
+import { rowVariants } from '@/components/records/list-motion'
 import type { Account, AccountKind } from '@/__shared__/types/models'
 import { useFinanceStore } from '@/store/finance'
 import { chipColors } from '@/__shared__/utils/contrast'
@@ -11,6 +15,7 @@ import { AppShell } from '@/components/layout/AppShell'
 import { Amount } from '@/components/data/Amount'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { EmptyState, SkeletonRows } from '@/components/ui/empty-state'
 import { Switch } from '@/components/ui/toggles'
 import {
   DropdownMenu,
@@ -38,6 +43,7 @@ const KIND_LABEL: Record<AccountKind, TranslationKey> = {
 export function AccountsPage() {
   const { t } = useI18n()
   const navigate = useNavigate()
+  const reduced = Boolean(useReducedMotion())
   const accounts = useFinanceStore((state) => state.accounts)
   const baseCurrency = useFinanceStore((state) => state.baseCurrency)
   const rates = useFinanceStore((state) => state.rates)
@@ -93,14 +99,43 @@ export function AccountsPage() {
 
   /** Account row: dimmed — a muted row in the archive section. */
   const renderRow = (account: Account, dimmed: boolean, first: boolean, last = false) => (
-    <li key={account.id}>
+    <motion.li
+      key={account.id}
+      layout="position"
+      data-row-id={account.id}
+      variants={rowVariants}
+      initial="enter"
+      animate="center"
+      exit="exit"
+      transition={{ layout: reduced ? { duration: 0 } : spring.layout }}
+      className="[&+li]:border-t [&+li]:border-stroke-subtle"
+    >
+      {/* The row body is a Pressable: on a touch screen it answers the finger
+          with the house press spring, hover stays CSS. The row's own buttons
+          (↑/↓/menu) are siblings of it, not children — a press on a button must
+          never count as a press on the row, and a button inside a button is
+          invalid markup. The body therefore carries no role of its own: it
+          opens the account for a mouse, while a screen reader and keyboard keep
+          the same entry in the menu ("Open details") as before. */}
       <div
         className={cn(
-          'flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors duration-fast hover:bg-surface-2/70',
+          'group flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors duration-fast hover:bg-surface-2/70',
           !first && 'border-t border-stroke-subtle',
           dimmed && 'opacity-55',
         )}
       >
+        {/* The press target of the row: the leading block is one Pressable — on
+            a touch screen it takes the house press spring, a mouse click opens
+            the account. It is not in the tab order: the menu keeps the same
+            entry ("Open details") for the keyboard and the screen reader. */}
+        <Pressable
+          type="button"
+          pressScale={0.98}
+          aria-label={account.name}
+          tabIndex={-1}
+          onClick={() => navigate(`/accounts/${account.id}`)}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
+        >
         <span
           className="grid size-8 shrink-0 place-items-center rounded-pill text-caption font-semibold"
           style={(() => {
@@ -137,9 +172,10 @@ export function AccountsPage() {
         </div>
 
         <Amount value={account.balance} currency={account.currency} size="sm" tone="neutral" />
+        </Pressable>
 
         {!dimmed && (
-          <span className="hidden items-center sm:flex">
+          <span className="relative hidden items-center sm:flex">
             <Button
               variant="ghost"
               size="icon-sm"
@@ -167,7 +203,7 @@ export function AccountsPage() {
               <MoreHorizontal className="size-4" aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" className="relative">
             <DropdownMenuItem onSelect={() => navigate(`/accounts/${account.id}`)}>
               {t('accounts.openDetails')}
             </DropdownMenuItem>
@@ -187,7 +223,7 @@ export function AccountsPage() {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-    </li>
+    </motion.li>
   )
 
   return (
@@ -211,19 +247,31 @@ export function AccountsPage() {
       </div>
 
 
+      {/* Loading and empty occupy the same reserved slot as a filled card, so
+          switching between them cannot move the page under the card. */}
       {loading && accounts.length === 0 && (
-        <p className="text-label text-fg-tertiary" role="status">
-          {t('state.loading')}
-        </p>
+        <Card className="content-card--reserved">
+          <p className="sr-only" role="status">
+            {t('state.loading')}
+          </p>
+          <SkeletonRows rows={4} />
+        </Card>
       )}
 
       {!loading && groups.length === 0 && archivedList.length === 0 && (
-        <Card>
-          <p className="text-label text-fg-secondary">{t('state.empty')}</p>
-          <Button size="sm" className="mt-3 gap-1.5" onClick={openCreate}>
-            <Plus className="size-4" aria-hidden="true" />
-            {t('accounts.add')}
-          </Button>
+        <Card className="content-card--reserved">
+          <EmptyState
+            icon={Wallet}
+            title={t('accounts.emptyTitle')}
+            hint={t('accounts.emptyHint')}
+            role="status"
+            action={
+              <Button size="sm" className="gap-1.5" onClick={openCreate}>
+                <Plus className="size-4" aria-hidden="true" />
+                {t('accounts.add')}
+              </Button>
+            }
+          />
         </Card>
       )}
 
@@ -234,7 +282,7 @@ export function AccountsPage() {
           // Excluded-from-statistics accounts don't contribute to the total.
           const total = group.items.reduce((sum, account) => (account.excluded ? sum : sum + toBase(account)), 0)
           return (
-            <Card key={group.kind}>
+            <Card key={group.kind} className="p-4">
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-overline uppercase tracking-wide text-fg-tertiary">
                   {t(KIND_LABEL[group.kind])}
@@ -244,9 +292,11 @@ export function AccountsPage() {
               </div>
 
               <ul className="-mx-2">
-                {group.items.map((account) =>
-                  renderRow(account, false, account.id === firstActiveId, account.id === lastActiveId),
-                )}
+                <AnimatePresence initial={false}>
+                  {group.items.map((account) =>
+                    renderRow(account, false, account.id === firstActiveId, account.id === lastActiveId),
+                  )}
+                </AnimatePresence>
               </ul>
             </Card>
           )
@@ -260,7 +310,9 @@ export function AccountsPage() {
             <span className="ml-1.5 text-fg-tertiary/70">{archivedList.length}</span>
           </h2>
           <ul className="-mx-2">
-            {archivedList.map((account, index) => renderRow(account, true, index === 0))}
+            <AnimatePresence initial={false}>
+              {archivedList.map((account, index) => renderRow(account, true, index === 0))}
+            </AnimatePresence>
           </ul>
         </Card>
       )}

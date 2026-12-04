@@ -1,17 +1,17 @@
 import { useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowRight, ShieldCheck } from 'lucide-react'
+import { ShieldCheck } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/store/auth'
 import { ADMIN_CREDENTIALS, DEMO_CREDENTIALS, DEMO_HINT_ENABLED } from '@/__shared__/constants/demo'
-import { oauthStartUrl } from '@/api/auth'
 import { Wordmark } from '@/components/brand/Logo'
 import { GlassBackdrop } from '@/components/glass/GlassBackdrop'
 import { GlassSurface } from '@/components/glass/GlassSurface'
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/field'
-import { useToast } from '@/components/ui/toast'
 import { LanguageSwitcher, ThemeSwitcher } from '@/components/layout/Switchers'
+import { AMBIENT, duration, EASE_OUT, RISE } from '@/__shared__/motion'
 
 /** Where to return the user after login: the path they were taken from to /login. */
 function useRedirectTarget(): string {
@@ -31,32 +31,14 @@ export function LoginPage() {
   const { t } = useI18n()
   const navigate = useNavigate()
   const redirectTo = useRedirectTarget()
-  const { toast } = useToast()
   const signIn = useAuthStore((state) => state.signIn)
   const status = useAuthStore((state) => state.status)
+  const reduced = useReducedMotion()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  /**
-   * External login: send the browser to the backend, which redirects to the provider.
-   * If the keys aren't configured on the server it answers 503 — show a clear toast
-   * instead of a "broken" page.
-   */
-  const startOAuth = async (provider: 'github') => {
-    try {
-      const response = await fetch(oauthStartUrl(provider), { redirect: 'manual' })
-      if (response.status === 503) {
-        toast({ title: t('login.oauthUnavailable', { provider }), tone: 'info' })
-        return
-      }
-      window.location.href = oauthStartUrl(provider)
-    } catch {
-      toast({ title: t('login.oauthUnavailable', { provider }), tone: 'info' })
-    }
-  }
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -101,13 +83,6 @@ export function LoginPage() {
               {t('login.headline')}
             </h1>
             <p className="mt-3 max-w-xl text-body leading-relaxed text-fg-secondary">{t('login.subline')}</p>
-            <Link
-              to="/features"
-              className="mt-3 inline-flex items-center gap-1.5 rounded-xs text-label font-medium text-accent hover:underline"
-            >
-              {t('login.learnMore')}
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
 
             <div className="mt-8 max-w-xl">
               <GlassSurface level="md" className="p-4">
@@ -120,32 +95,39 @@ export function LoginPage() {
           </section>
 
           {/* Form */}
-          <section className="order-1 lg:order-2">
+          <section className="relative order-1 lg:order-2">
+            {/* Soft aura behind the glass: a wide, very faint accent bloom that
+                drifts on a long loop. It sits BEHIND the card (-z-10) and is
+                blurred, so it never touches contrast or the material itself. */}
+            <motion.span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-6 -z-10 rounded-[32px] bg-accent/20 blur-3xl"
+              initial={reduced ? false : { opacity: 0, scale: 0.94 }}
+              animate={
+                reduced
+                  ? { opacity: 0.5, scale: 1 }
+                  : { opacity: [0.35, 0.6, 0.35], scale: [1, 1.04, 1] }
+              }
+              transition={
+                reduced
+                  ? { duration: duration('overlayIn', true) }
+                  : {
+                      duration: AMBIENT.auraDuration,
+                      ease: EASE_OUT,
+                      repeat: Infinity,
+                      repeatDelay: AMBIENT.auraRepeatDelay,
+                    }
+              }
+            />
+            <motion.div
+              initial={reduced ? false : { opacity: 0, y: RISE }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: duration(reduced ? 'overlayIn' : 'base', Boolean(reduced)), ease: EASE_OUT }}
+            >
             <GlassSurface level="lg" className="p-6">
               <h2 className="text-title font-semibold text-fg-primary">{t('login.title')}</h2>
 
-              {/* Login via services: GitHub */}
-              <div className="mt-4 space-y-2">
-                <Button
-                  variant="subtle"
-                  block
-                  className="justify-start gap-2"
-                  onClick={() => void startOAuth('github')}
-                >
-                  <span className="grid size-5 place-items-center rounded-pill bg-fg-primary text-caption font-semibold text-bg-base">
-                    GH
-                  </span>
-                  {t('login.viaGithub')}
-                </Button>
-              </div>
-
-              <div className="my-4 flex items-center gap-3" aria-hidden="true">
-                <span className="h-px flex-1 bg-stroke-subtle" />
-                <span className="text-caption uppercase tracking-wide text-fg-tertiary">{t('login.or')}</span>
-                <span className="h-px flex-1 bg-stroke-subtle" />
-              </div>
-
-              <form onSubmit={submit} className="space-y-3">
+              <form onSubmit={submit} className="mt-4 space-y-3">
                 <Field label={t('login.email')}>
                   <Input
                     type="email"
@@ -219,6 +201,7 @@ export function LoginPage() {
                 </a>
               </p>
             </GlassSurface>
+            </motion.div>
           </section>
         </div>
       </div>

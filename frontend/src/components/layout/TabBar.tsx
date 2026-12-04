@@ -5,12 +5,20 @@ import { useI18n } from '@/i18n'
 import { GlassSurface } from '@/components/glass/GlassSurface'
 import { NAV_ITEMS } from './nav-items'
 import { MoreSheet } from './MoreSheet'
-
-const MOBILE_ITEMS = NAV_ITEMS
+import { TabIndicator } from './TabIndicator'
 
 /**
- * Mobile navigation: glass tab bar with safe-area.
- * The fifth item opens the glass "More" Sheet (Investments, Imports, settings).
+ * Mobile navigation: a glass tab bar with safe-area, floating 10px above the
+ * bottom edge like the other panels.
+ *
+ * Four sections + "More": no horizontal scrolling — every item fits on a 390px
+ * screen. The remaining sections (subscriptions, auto-rules, crypto, settings,
+ * admin, language) live in the "More" sheet.
+ *
+ * The active section is marked by one shared pill (TabIndicator) that springs
+ * from the previous tab to the new one — and to the rail when the window crosses
+ * md. The icon and label still carry the colour; the pill only slides under
+ * them, so nothing about the hit area, the label or aria-current changed.
  */
 export function TabBar() {
   const { t } = useI18n()
@@ -21,27 +29,36 @@ export function TabBar() {
       level="md"
       variant="regular"
       className={cn(
-        'scrollbar-none fixed inset-x-3 bottom-0 z-[var(--z-tabbar)] flex h-[var(--tabbar-h)] items-stretch gap-1 overflow-x-auto rounded-[22px] px-2 md:hidden',
+        'fixed inset-x-3 bottom-[calc(10px+env(safe-area-inset-bottom))] z-[var(--z-tabbar)]',
+        'flex h-[var(--tabbar-h)] items-stretch gap-0.5 rounded-[22px] px-2',
+        'md:hidden',
       )}
-      style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
       aria-label={t('nav.menu')}
     >
-      {MOBILE_ITEMS.map((item) => (
+      {NAV_ITEMS.map((item) => (
         <NavLink
           key={item.to}
           to={item.to}
           end={item.to === '/'}
           className={({ isActive }) =>
             cn(
-              'flex flex-1 min-w-[4rem] flex-col items-center justify-center gap-1 rounded-md text-[11px] leading-4 transition-colors duration-base ease-out',
-              isActive
-                ? 'text-accent'
-                : 'text-fg-secondary',
+              'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-md text-[11px] leading-4',
+              'transition-[color,transform] duration-fast ease-out',
+              'active:scale-[.98]',
+              isActive ? 'text-accent' : 'text-fg-secondary active:bg-surface-2',
             )
           }
         >
-          <item.icon className="size-5" aria-hidden="true" />
-          <span className="max-w-full truncate px-0.5">{t(item.labelKey)}</span>
+          {({ isActive }) => (
+            <>
+              <TabIndicator
+                active={isActive}
+                className="absolute inset-x-1 inset-y-1.5 rounded-md bg-accent/12"
+              />
+              <item.icon className="relative size-5" aria-hidden="true" />
+              <span className="relative max-w-full truncate px-0.5">{t(item.labelKey)}</span>
+            </>
+          )}
         </NavLink>
       ))}
 

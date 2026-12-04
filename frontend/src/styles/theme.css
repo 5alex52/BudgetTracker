@@ -197,26 +197,27 @@
   --font-sans: 'Medeo Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono: 'Medeo Mono', ui-monospace, 'SF Mono', -apple-system, system-ui, monospace;
 
-  --fs-display: 32px;
-  --lh-display: 38px;
-  --fs-title: 24px;
-  --lh-title: 30px;
-  --fs-headline: 17px;
-  --lh-headline: 24px;
-  --fs-body: 15px;
-  --lh-body: 22px;
-  --fs-label: 13px;
-  --lh-label: 18px;
-  --fs-caption: 12px;
-  --lh-caption: 16px;
-  --fs-metric-xl: 28px;
-  --lh-metric-xl: 32px;
-  --fs-metric: 17px;
-  --lh-metric: 22px;
-  --fs-metric-sm: 13px;
-  --lh-metric-sm: 18px;
-  --fs-overline: 11px;
-  --lh-overline: 14px;
+  /* rem = px / 16: the scale follows the browser/OS text size */
+  --fs-display: 2rem; /* 32 */
+  --lh-display: 2.375rem; /* 38 */
+  --fs-title: 1.5rem; /* 24 */
+  --lh-title: 1.875rem; /* 30 */
+  --fs-headline: 1.0625rem; /* 17 */
+  --lh-headline: 1.5rem; /* 24 */
+  --fs-body: 0.9375rem; /* 15 */
+  --lh-body: 1.375rem; /* 22 */
+  --fs-label: 0.8125rem; /* 13 */
+  --lh-label: 1.125rem; /* 18 */
+  --fs-caption: 0.75rem; /* 12 */
+  --lh-caption: 1rem; /* 16 */
+  --fs-metric-xl: 1.75rem; /* 28 */
+  --lh-metric-xl: 2rem; /* 32 */
+  --fs-metric: 1.0625rem; /* 17 */
+  --lh-metric: 1.375rem; /* 22 */
+  --fs-metric-sm: 0.8125rem; /* 13 */
+  --lh-metric-sm: 1.125rem; /* 18 */
+  --fs-overline: 0.6875rem; /* 11 */
+  --lh-overline: 0.875rem; /* 14 */
 
   --fw-regular: 400;
   --fw-medium: 500;
@@ -233,26 +234,26 @@
 
 @media (max-width: 767px) {
   :root {
-    --fs-display: 26px;
-    --lh-display: 32px;
-    --fs-title: 20px;
-    --lh-title: 26px;
-    --fs-headline: 16px;
-    --lh-headline: 22px;
-    --fs-body: 14px;
-    --lh-body: 20px;
-    --fs-label: 12px;
-    --lh-label: 17px;
-    --fs-caption: 11px;
-    --lh-caption: 15px;
-    --fs-metric-xl: 24px;
-    --lh-metric-xl: 28px;
-    --fs-metric: 16px;
-    --lh-metric: 21px;
-    --fs-metric-sm: 12px;
-    --lh-metric-sm: 17px;
-    --fs-overline: 10px;
-    --lh-overline: 13px;
+    --fs-display: 1.625rem; /* 26 */
+    --lh-display: 2rem; /* 32 */
+    --fs-title: 1.25rem; /* 20 */
+    --lh-title: 1.625rem; /* 26 */
+    --fs-headline: 1rem; /* 16 */
+    --lh-headline: 1.375rem; /* 22 */
+    --fs-body: 0.875rem; /* 14 */
+    --lh-body: 1.25rem; /* 20 */
+    --fs-label: 0.75rem; /* 12 */
+    --lh-label: 1.0625rem; /* 17 */
+    --fs-caption: 0.6875rem; /* 11 */
+    --lh-caption: 0.9375rem; /* 15 */
+    --fs-metric-xl: 1.5rem; /* 24 */
+    --lh-metric-xl: 1.75rem; /* 28 */
+    --fs-metric: 1rem; /* 16 */
+    --lh-metric: 1.3125rem; /* 21 */
+    --fs-metric-sm: 0.75rem; /* 12 */
+    --lh-metric-sm: 1.0625rem; /* 17 */
+    --fs-overline: 0.625rem; /* 10 */
+    --lh-overline: 0.8125rem; /* 13 */
   }
 }
 
@@ -273,7 +274,6 @@
 
   /* shell */
   --container-max: 1360px;
-  --container-pad: clamp(16px, 3vw, 202px);
   --nav-h: 56px;
   --topbar-h: 52px;
   --rail-w: 76px;
@@ -308,6 +308,32 @@
   --radius-nest-3: calc(var(--radius-lg) - var(--space-2));
 }
 
+/* --------------------------- 4b. Chart palette ----------------------------- */
+/* Data colors: a category color is a value of the system, not a raw hex in a component.
+   .dark overrides them in place — SVG attributes accept var(). */
+
+:root {
+  --chart-1: #2ba7d6;
+  --chart-2: #3aa76d;
+  --chart-3: #e08a3c;
+  --chart-4: #d94b4b;
+  --chart-5: #8b6fd6;
+  --chart-6: #e06fa0;
+  --chart-7: #5b8fd6;
+  --chart-8: #c26bd6;
+}
+
+.dark {
+  --chart-1: #4cc3f0;
+  --chart-2: #4cc98a;
+  --chart-3: #f0a85c;
+  --chart-4: #f07373;
+  --chart-5: #a78bfa;
+  --chart-6: #f08fba;
+  --chart-7: #7aa7f0;
+  --chart-8: #d98fef;
+}
+
 /* ------------------------------ 5. Motion ---------------------------------- */
 
 :root {
@@ -319,6 +345,16 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  /* drawers / bottom sheets: slow start, long glide */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* overlay enter/exit — exit is always the shorter one */
+  --dur-overlay-in: 220ms;
+  --dur-overlay-out: 150ms;
+  --dur-sheet-in: 320ms;
+  --dur-sheet-out: 200ms;
+  --dur-toast-in: 250ms;
+  --dur-toast-out: 150ms;
+  --dur-popover: 150ms;
 
   /* springs are set in the motion config (src/shared/motion.ts) */
   --z-backdrop: 0;
@@ -367,15 +403,26 @@
   }
 }
 
+/* Reduced motion: no movement, but cross-fades stay — they never move anything.
+   The distances are zeroed here; globals.css also drops transform-only
+   animations/transitions, so a slide never runs without its fade. */
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --dur-instant: 1ms;
-    --dur-fast: 1ms;
-    --dur-base: 1ms;
-    --dur-slow: 1ms;
+    --dur-instant: 40ms;
+    --dur-fast: 60ms;
+    --dur-base: 90ms;
+    --dur-slow: 120ms;
     --ease-out: linear;
     --ease-in-out: linear;
     --ease-standard: linear;
+    --ease-drawer: linear;
+    --dur-overlay-in: 90ms;
+    --dur-overlay-out: 90ms;
+    --dur-sheet-in: 120ms;
+    --dur-sheet-out: 100ms;
+    --dur-toast-in: 90ms;
+    --dur-toast-out: 90ms;
+    --dur-popover: 90ms;
   }
 }
 

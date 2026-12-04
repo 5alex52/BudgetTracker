@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { Children, isValidElement, useState, type ReactNode } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ChevronDown } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { cn } from '@/__shared__/utils/cn'
@@ -9,6 +10,7 @@ import { Slider } from '@/components/ui/toggles'
 import { Button } from '@/components/ui/button'
 import { FilterSelect } from '@/components/ui/overlays'
 import { CategoryIcon } from '@/__shared__/utils/category-icon'
+import { duration, EASE_OUT, MAX_STAGGER_ITEMS, STAGGER_CHILDREN } from '@/__shared__/motion'
 
 /** Filters in UI terms: the records page converts them to API parameters. */
 export interface RecordFilters {
@@ -257,9 +259,23 @@ export function FilterPanel({
   )
 }
 
-/** Filter group: expanded by default, collapsible for compactness on mobile. */
-function FilterGroup({ title, children }: { title: string; children: React.ReactNode }) {
+/**
+ * Filter group: expanded by default, collapsible for compactness on mobile.
+ *
+ * The body unfolds through AnimatePresence, and its rows enter in a cascade
+ * (40 ms apart, at most MAX_STAGGER_ITEMS then in place) — so opening a group
+ * reads as the list unrolling rather than snapping open. The chevron turns on
+ * the same beat. The rows are a wrapper layer only: the checkbox context,
+ * labels and hit areas are untouched, and the animation ends before any pointer
+ * event can land on a half-transparent row.
+ */
+function FilterGroup({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(true)
+  const reduced = useReducedMotion()
+
+  /* One wrapper per direct child that is not the "empty" caption: a group with
+     no options renders its paragraph in place, it does not cascade. */
+  const rows = Children.toArray(children).filter(isValidElement)
 
   return (
     <div className="border-t border-stroke-subtle pt-3 first-of-type:border-0 first-of-type:pt-0">
@@ -267,7 +283,16 @@ function FilterGroup({ title, children }: { title: string; children: React.React
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 text-left"
+        /* The header is a full-width button: it confirms the hover and the
+           press, and the negative margin keeps the tinted hit area from
+           shifting the label out of the group's left edge. */
+        className={cn(
+          'flex w-full items-center justify-between gap-2 rounded-sm -mx-1 px-1 py-1 text-left',
+          'transition-[color,transform] duration-fast ease-out hover:text-fg-secondary',
+          'active:scale-[.99] focus-visible:outline-none focus-visible:ring-2',
+          'focus-visible:ring-[var(--accent-ring)] focus-visible:ring-offset-2',
+          'focus-visible:ring-offset-[var(--surface-1)]',
+        )}
       >
         <span className="text-caption font-medium uppercase tracking-wide text-fg-tertiary">{title}</span>
         <ChevronDown
@@ -278,7 +303,35 @@ function FilterGroup({ title, children }: { title: string; children: React.React
           aria-hidden="true"
         />
       </button>
-      {open && <div className="mt-2.5">{children}</div>}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="body"
+            className="mt-2.5 overflow-hidden"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: duration(reduced ? 'overlayIn' : 'base', Boolean(reduced)), ease: EASE_OUT }}
+          >
+            {rows.map((row, index) => (
+              <motion.div
+                key={isValidElement(row) && row.key !== null ? row.key : index}
+                initial={reduced ? false : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: duration(reduced ? 'overlayIn' : 'base', Boolean(reduced)),
+                  ease: EASE_OUT,
+                  /* the whole block is already busy unfolding — a short
+                     cascade inside it, capped, then the rest settle in place */
+                  delay: reduced || index >= MAX_STAGGER_ITEMS ? 0 : index * STAGGER_CHILDREN,
+                }}
+              >
+                {row}
+              </motion.div>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

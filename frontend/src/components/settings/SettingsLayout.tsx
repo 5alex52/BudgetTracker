@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { Coins, Shield, SlidersHorizontal, Tag, Tags, User } from 'lucide-react'
 import { cn } from '@/__shared__/utils/cn'
 import { useI18n, type TranslationKey } from '@/i18n'
+import { spring } from '@/__shared__/motion'
 import { AppShell } from '@/components/layout/AppShell'
 
 const GROUPS: Array<{
@@ -47,11 +49,25 @@ export function SettingsLayout({
   children: ReactNode
 }) {
   const { t } = useI18n()
+  const reduced = useReducedMotion()
+  /**
+   * One mark per navigation — and one LayoutGroup per navigation.
+   *
+   * The shared-layout group is NOT global: two groups are mounted here at all
+   * times (the desktop sidebar list and the mobile chip row also exist at the
+   * other breakpoint — the sidebar is hidden with display:none and the chips
+   * with md:hidden). With one global group the pill would hand its box over
+   * from the wide list item to the narrow chip on the md edge and fly across
+   * the page. Separate groups keep each pill where it belongs; only the group
+   * of the navigation the user can actually see animates.
+   */
+  const pillTransition = reduced ? { duration: 0 } : spring.layout
 
   return (
     <AppShell
       context={t('settings.title')}
       sidebar={
+        <LayoutGroup id="settings-nav">
         <nav aria-label={t('settings.title')} className="content-card p-3">
           {GROUPS.map((group) => (
             <div key={group.id} className="mb-3 last:mb-0">
@@ -64,15 +80,30 @@ export function SettingsLayout({
                       end={item.to === '/settings'}
                       className={({ isActive }) =>
                         cn(
-                          'flex items-center gap-2 rounded-sm px-2 py-1.5 text-label transition-colors duration-fast',
+                          'relative flex items-center gap-2 rounded-sm px-2 py-1.5 text-label transition-colors duration-fast',
                           isActive
-                            ? 'bg-accent/12 font-medium text-accent'
+                            ? 'font-medium text-accent'
                             : 'text-fg-secondary hover:bg-surface-2 hover:text-fg-primary',
                         )
                       }
                     >
-                      <item.icon className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
-                      <span className="truncate">{t(item.labelKey)}</span>
+                      {({ isActive }) => (
+                        <>
+                          <AnimatePresence initial={false}>
+                            {isActive && (
+                              <motion.span
+                                aria-hidden="true"
+                                layoutId="pill"
+                                className="absolute inset-0 rounded-sm bg-accent/12"
+                                style={{ pointerEvents: 'none' }}
+                                transition={pillTransition}
+                              />
+                            )}
+                          </AnimatePresence>
+                          <item.icon className="relative size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+                          <span className="relative truncate">{t(item.labelKey)}</span>
+                        </>
+                      )}
                     </NavLink>
                   </li>
                 ))}
@@ -80,6 +111,7 @@ export function SettingsLayout({
             </div>
           ))}
         </nav>
+        </LayoutGroup>
       }
       header={
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -91,17 +123,14 @@ export function SettingsLayout({
         </div>
       }
     >
-      {/* On a phone the settings side navigation is hidden — show it as chips */}
+      {/* On a phone the settings side navigation is hidden — show it as chips.
+          Its own LayoutGroup: a pill here must never fly in from the sidebar
+          list, which is still mounted (only display:none) on this width. */}
+      <LayoutGroup id="settings-chips">
       <nav aria-label={t('settings.title')} className="-mx-1 mb-4 flex gap-1 overflow-x-auto px-1 pb-1 md:hidden">
         {GROUPS.flatMap((group) => group.items).map((item) => {
           const chipClass =
-            'flex shrink-0 items-center gap-1.5 rounded-pill border border-stroke-subtle px-3 py-1.5 text-caption text-fg-secondary transition-colors duration-fast hover:bg-surface-2 hover:text-fg-primary'
-          const content = (
-            <>
-              <item.icon className="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-              <span className="whitespace-nowrap">{t(item.labelKey)}</span>
-            </>
-          )
+            'relative flex shrink-0 items-center gap-1.5 rounded-pill border border-stroke-subtle px-3 py-1.5 text-caption text-fg-secondary transition-colors duration-fast hover:bg-surface-2 hover:text-fg-primary'
           return (
             <NavLink
               key={item.to}
@@ -110,15 +139,32 @@ export function SettingsLayout({
               className={({ isActive }) =>
                 cn(
                   chipClass,
-                  isActive && 'border-accent/30 bg-accent/12 font-medium text-accent',
+                  isActive && 'border-accent/30 font-medium text-accent',
                 )
               }
             >
-              {content}
+              {({ isActive }) => (
+                <>
+                  <AnimatePresence initial={false}>
+                    {isActive && (
+                      <motion.span
+                        aria-hidden="true"
+                        layoutId="pill"
+                        className="absolute inset-0 rounded-pill bg-accent/12"
+                        style={{ pointerEvents: 'none' }}
+                        transition={pillTransition}
+                      />
+                    )}
+                  </AnimatePresence>
+                  <item.icon className="relative size-3.5" aria-hidden="true" strokeWidth={1.75} />
+                  <span className="relative whitespace-nowrap">{t(item.labelKey)}</span>
+                </>
+              )}
             </NavLink>
           )
         })}
       </nav>
+      </LayoutGroup>
       {children}
     </AppShell>
   )

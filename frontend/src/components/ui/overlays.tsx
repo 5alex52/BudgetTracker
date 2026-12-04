@@ -1,5 +1,6 @@
 import type { ComponentPropsWithoutRef, ElementRef, ReactNode } from 'react'
 import { forwardRef } from 'react'
+import { motion, type MotionProps } from 'framer-motion'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import * as TooltipPrimitive from '@radix-ui/react-tooltip'
@@ -7,23 +8,58 @@ import * as DropdownPrimitive from '@radix-ui/react-dropdown-menu'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@/__shared__/utils/cn'
 import { glassClass } from '@/components/glass/GlassSurface'
+import { usePanelMotion } from '@/components/motion/panel'
 
 /**
  * Glass overlays. Rule: no glass inside glass,
  * so menu items use surface-2/3 rather than backdrop-filter.
+ *
+ * Enter/exit of every panel goes through usePanelMotion(): a fade plus a 4%
+ * scale out of the transform origin Radix computes — the
+ * `origin-[var(--radix-*-content-transform-origin)]` class stays on the
+ * element, so Radix keeps its variable and its collision maths. Escape hatch:
+ * a caller that passes its own `initial`/`animate`/`exit` (or `asChild`) keeps
+ * full control; then the house animation is not applied.
+ *
+ * Never animated here: backdrop-filter and box-shadow, both repaint the glass.
  */
 
 const glassContent = cn(
   glassClass({ level: 'sm' }),
-  'z-[var(--z-popover)] max-w-[calc(100vw-1.5rem)] overflow-hidden p-1 text-fg-primary ',
-  'data-[state=open]:animate-in data-[state=closed]:animate-out ',
-  'data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0',
+  'z-[var(--z-popover)] max-w-[calc(100vw-1.5rem)] overflow-hidden p-1 text-fg-primary',
 )
 
 const itemBase =
   'relative flex cursor-default select-none items-center gap-2 rounded-xs px-2 py-1.5 text-label outline-none ' +
+  'transition-[background-color,transform] duration-fast ease-out ' +
   'data-[highlighted]:bg-surface-2 data-[highlighted]:text-fg-primary ' +
+  // same press feedback as buttons; on touch "highlighted" stays latched after the tap
+  'data-[highlighted]:active:scale-[.98] ' +
   'data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
+
+/* ------------------------------ Panel motion ------------------------------ */
+
+/** The motion keys a panel builder reads — nothing else from the panel's props. */
+type PanelMotionInput = Pick<MotionProps, 'initial' | 'animate' | 'exit' | 'transition' | 'variants'>
+
+function Panel({
+  panel,
+  house,
+  children,
+}: {
+  /** The full prop bag Radix gives the content: read-only here. */
+  panel: { asChild?: boolean } & PanelMotionInput
+  house: MotionProps
+  children: ReactNode
+}) {
+  if (panel.asChild) return <>{children}</>
+  // A caller that brings its own motion props keeps them; otherwise the house enter/exit applies.
+  const own =
+    panel.initial || panel.animate || panel.exit
+      ? { initial: panel.initial, animate: panel.animate, exit: panel.exit, transition: panel.transition, variants: panel.variants }
+      : house
+  return <motion.div {...own}>{children}</motion.div>
+}
 
 /* -------------------------------- Select --------------------------------- */
 
@@ -61,16 +97,26 @@ export const SelectContent = forwardRef<
   ElementRef<typeof SelectPrimitive.Content>,
   ComponentPropsWithoutRef<typeof SelectPrimitive.Content>
 >(function SelectContent({ className, children, position = 'popper', ...rest }, ref) {
+  const house = usePanelMotion()
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         ref={ref}
         position={position}
         sideOffset={6}
-        className={cn(glassContent, 'min-w-[var(--radix-select-trigger-width)]', className)}
+        asChild={rest.asChild}
+        className={cn(
+          glassContent,
+          // grows out of the trigger, not out of its own center
+          'origin-[var(--radix-select-content-transform-origin)]',
+          'min-w-[var(--radix-select-trigger-width)]',
+          className,
+        )}
         {...rest}
       >
-        <SelectPrimitive.Viewport className="max-h-72 overflow-y-auto">{children}</SelectPrimitive.Viewport>
+        <Panel panel={rest} house={house}>
+          <SelectPrimitive.Viewport className="max-h-72 overflow-y-auto">{children}</SelectPrimitive.Viewport>
+        </Panel>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   )
@@ -189,6 +235,7 @@ export const PopoverContent = forwardRef<
   ElementRef<typeof PopoverPrimitive.Content>,
   ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>
 >(function PopoverContent({ className, align = 'center', sideOffset = 8, ...rest }, ref) {
+  const house = usePanelMotion()
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
@@ -196,9 +243,14 @@ export const PopoverContent = forwardRef<
         align={align}
         sideOffset={sideOffset}
         collisionPadding={12}
-        className={cn(glassContent, 'w-72 p-3', className)}
+        asChild={rest.asChild}
+        className={cn(glassContent, 'origin-[var(--radix-popover-content-transform-origin)] w-72 p-3', className)}
         {...rest}
-      />
+      >
+        <Panel panel={rest} house={house}>
+          {rest.children}
+        </Panel>
+      </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   )
 })
@@ -213,19 +265,25 @@ export const TooltipContent = forwardRef<
   ElementRef<typeof TooltipPrimitive.Content>,
   ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>
 >(function TooltipContent({ className, sideOffset = 6, ...rest }, ref) {
+  const house = usePanelMotion()
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
         ref={ref}
         sideOffset={sideOffset}
+        asChild={rest.asChild}
         className={cn(
           glassClass({ level: 'sm' }),
           'z-[var(--z-popover)] max-w-64 rounded-xs px-2 py-1 text-caption text-fg-primary',
-          'data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0',
+          'origin-[var(--radix-tooltip-content-transform-origin)]',
           className,
         )}
         {...rest}
-      />
+      >
+        <Panel panel={rest} house={house}>
+          {rest.children}
+        </Panel>
+      </TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>
   )
 })
@@ -240,6 +298,7 @@ export const DropdownMenuContent = forwardRef<
   ElementRef<typeof DropdownPrimitive.Content>,
   ComponentPropsWithoutRef<typeof DropdownPrimitive.Content>
 >(function DropdownMenuContent({ className, align = 'end', sideOffset = 8, ...rest }, ref) {
+  const house = usePanelMotion()
   return (
     <DropdownPrimitive.Portal>
       <DropdownPrimitive.Content
@@ -247,9 +306,18 @@ export const DropdownMenuContent = forwardRef<
         align={align}
         sideOffset={sideOffset}
         collisionPadding={12}
-        className={cn(glassContent, 'min-w-52', className)}
+        asChild={rest.asChild}
+        className={cn(
+          glassContent,
+          'origin-[var(--radix-dropdown-menu-content-transform-origin)] min-w-52',
+          className,
+        )}
         {...rest}
-      />
+      >
+        <Panel panel={rest} house={house}>
+          {rest.children}
+        </Panel>
+      </DropdownPrimitive.Content>
     </DropdownPrimitive.Portal>
   )
 })

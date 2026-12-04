@@ -4,7 +4,10 @@ import { onUnauthorized } from '@/api'
 import { useAuthStore } from '@/store/auth'
 import { useFinanceStore } from '@/store/finance'
 import { useRecordsStore } from '@/store/records'
-import { useI18n } from '@/i18n'
+import { SessionGateSkeleton } from './SessionGateSkeleton'
+import { RecordDialogProvider } from '@/components/records/RecordDialogContext'
+
+const noop = () => undefined
 
 /**
  * Session check at startup.
@@ -21,7 +24,6 @@ function SessionGate({ children }: { children: ReactNode }) {
   const clear = useAuthStore((state) => state.clear)
   /** Who is logged in: a user switch must wipe the previous user's data */
   const userId = useAuthStore((state) => state.user?.id ?? null)
-  const { t } = useI18n()
 
   useEffect(() => {
     void bootstrap()
@@ -44,12 +46,12 @@ function SessionGate({ children }: { children: ReactNode }) {
 
   /* Wait for both the session and reference data: otherwise the first frame shows empty screens */
   if (status === 'loading' || (status === 'authenticated' && !ready)) {
+    // The app-level record dialog lives above this gate; give it a stub here so it
+    // never renders a form whose reference data (accounts, categories) is half-loaded.
     return (
-      <div className="grid min-h-dvh place-items-center">
-        <p role="status" className="text-label text-fg-tertiary">
-          {t('common.loading')}
-        </p>
-      </div>
+      <RecordDialogProvider value={{ openCreate: noop, openEdit: noop }}>
+        <SessionGateSkeleton />
+      </RecordDialogProvider>
     )
   }
 

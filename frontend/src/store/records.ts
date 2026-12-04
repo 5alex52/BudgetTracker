@@ -4,6 +4,7 @@ import * as transactionsApi from '@/api/transactions'
 import { toRecordItem } from '@/api/mappers'
 import type { TransactionCreate, TransactionFilters, TransactionUpdate } from '@/api/types'
 import type { RecordItem } from '@/__shared__/types/models'
+import { announceArrival } from '@/components/records/list-motion'
 import { useFinanceStore } from './finance'
 
 /**
@@ -69,10 +70,16 @@ export const useRecordsStore = create<RecordsState>((set, get) => ({
   reset: () => set({ items: [], total: 0, filters: { sort: 'date_desc', limit: PAGE_SIZE } }),
 
   create: async (payload) => {
-    await transactionsApi.createTransaction(payload)
+    const created = await transactionsApi.createTransaction(payload)
     await useFinanceStore.getState().reloadAccounts()
     // The server owns the order: a new record may belong anywhere in the list
     await get().load()
+    // The list has been reloaded, so the row exists somewhere in it: tell the
+    // list which one to highlight (it also scrolls it into view). The store does
+    // not know the id otherwise — the reload returns the whole page, not the row.
+    if (created && created.id !== undefined && created.id !== null) {
+      announceArrival(String(created.id))
+    }
   },
 
   update: async (id, payload) => {

@@ -1,7 +1,12 @@
+import animatePlugin from 'tailwindcss-animate'
+import motionPlugin from 'tailwindcss/plugin'
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   darkMode: 'class',
+  // hover: only where a real pointer exists — touch devices no longer stick to hover states
+  future: { hoverOnlyWhenSupported: true },
   theme: {
     extend: {
       // All values are CSS variables from src/styles/theme.css
@@ -36,6 +41,16 @@ export default {
           subtle: 'var(--border-subtle)',
           strong: 'var(--border-strong)',
           control: 'var(--border-control)',
+        },
+        chart: {
+          1: 'var(--chart-1)',
+          2: 'var(--chart-2)',
+          3: 'var(--chart-3)',
+          4: 'var(--chart-4)',
+          5: 'var(--chart-5)',
+          6: 'var(--chart-6)',
+          7: 'var(--chart-7)',
+          8: 'var(--chart-8)',
         },
       },
       fontFamily: {
@@ -86,6 +101,7 @@ export default {
         out: 'var(--ease-out)',
         'in-out': 'var(--ease-in-out)',
         standard: 'var(--ease-standard)',
+        drawer: 'var(--ease-drawer)',
       },
       transitionDuration: {
         instant: 'var(--dur-instant)',
@@ -103,5 +119,56 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // animate-in / fade-in-0 / zoom-in-[.97] / slide-in-from-* — the overlay motion primitives
+    animatePlugin,
+    /*
+     * Motion helpers on top of the plugin:
+     * - animate-in-fade*: fade-only enter/exit — what runs under reduced motion
+     *   (no slide, no zoom; distances are for the normal mode only).
+     * - motion-reduce: is re-declared as a plain variant, because after the plugin
+     *   above Tailwind loses the default one and silently drops those classes.
+     */
+    motionPlugin(({ addUtilities, addVariant }) => {
+      addVariant('motion-reduce', ['@media (prefers-reduced-motion: reduce)', '&'])
+      addUtilities({
+        '.animate-in-fade': {
+          animation: 'enter var(--dur-base) var(--ease-out) both',
+          '--tw-enter-opacity': '0',
+        },
+        '.animate-out-fade': {
+          animation: 'exit var(--dur-fast) var(--ease-out) both',
+          '--tw-exit-opacity': '0',
+        },
+        '.animate-in-overlay': {
+          animation: 'enter var(--dur-overlay-in) var(--ease-out) both',
+          '--tw-enter-opacity': '0',
+        },
+        '.animate-out-overlay': {
+          animation: 'exit var(--dur-overlay-out) var(--ease-out) both',
+          '--tw-exit-opacity': '0',
+        },
+        '.animate-in-toast': {
+          animation: 'enter var(--dur-toast-in) var(--ease-out) both',
+          '--tw-enter-opacity': '0',
+          '--tw-enter-translate-y': '0.5rem',
+        },
+        '.animate-out-toast': {
+          animation: 'exit var(--dur-toast-out) var(--ease-out) both',
+          '--tw-exit-opacity': '0',
+        },
+        '.animate-in-popover': {
+          animation: 'enter var(--dur-popover) var(--ease-out) both',
+          '--tw-enter-opacity': '0',
+        },
+        '.animate-out-popover': {
+          animation: 'exit var(--dur-fast) var(--ease-out) both',
+          '--tw-exit-opacity': '0',
+        },
+        '@media (prefers-reduced-motion: reduce)': {
+          '.animate-in-toast': { '--tw-enter-translate-y': '0' },
+        },
+      })
+    }),
+  ],
 }

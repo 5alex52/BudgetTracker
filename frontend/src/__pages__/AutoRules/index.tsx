@@ -12,7 +12,9 @@ import { ValueBarChart } from '@/components/charts/charts'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialogs'
+import { EmptyState, SkeletonRows } from '@/components/ui/empty-state'
 import { Field, Input } from '@/components/ui/field'
+import { DatePicker } from '@/components/ui/date-picker'
 import { FilterSelect } from '@/components/ui/overlays'
 import { Switch } from '@/components/ui/toggles'
 import { useToast } from '@/components/ui/toast'
@@ -195,10 +197,10 @@ function PaymentDialog({
               />
             </Field>
             <Field label={t('subs.start')}>
-              <Input
-                type="date"
+              <DatePicker
                 value={draft.date}
-                onChange={(event) => setDraft((prev) => ({ ...prev, date: event.target.value }))}
+                onChange={(date) => setDraft((prev) => ({ ...prev, date }))}
+                ariaLabel={t('subs.start')}
               />
             </Field>
           </div>
@@ -337,24 +339,37 @@ export function AutoRulesPage() {
         )}
 
         {list.error ? (
-          <Card className="flex flex-col items-center gap-2 p-6 text-center">
+          <Card className="flex flex-col items-center gap-2 text-center">
             <p className="text-label text-fg-secondary">{t('state.error')}</p>
             <Button variant="subtle" size="sm" onClick={refresh}>
               {t('state.retry')}
             </Button>
           </Card>
         ) : list.loading && !list.data ? (
-          <p className="text-label text-fg-tertiary">{t('state.loading')}</p>
+          <Card className="content-card--reserved">
+            <p className="sr-only" role="status">
+              {t('state.loading')}
+            </p>
+            <SkeletonRows rows={3} />
+          </Card>
         ) : rules.length === 0 ? (
-          <Card className="flex flex-col items-center gap-3 p-8 text-center">
-            <p className="text-label text-fg-secondary">{t('autoRules.empty')}</p>
-            <Button size="sm" className="gap-1.5" onClick={openCreate}>
-              <Plus className="size-4" aria-hidden="true" />
-              {t('autoRules.add')}
-            </Button>
+          <Card className="content-card--reserved">
+            <EmptyState
+              icon={Repeat}
+              title={t('autoRules.empty')}
+              role="status"
+              action={
+                <Button size="sm" className="gap-1.5" onClick={openCreate}>
+                  <Plus className="size-4" aria-hidden="true" />
+                  {t('autoRules.add')}
+                </Button>
+              }
+            />
           </Card>
         ) : (
-          <div className="space-y-3">
+          /* One rhythm on the page: 16 px, the same beat the sections and every
+             other page use. The rule rows are full cards, not compact lines. */
+          <div className="space-y-4">
             {rules.map((sub) => (
               <Card key={sub.id} className="p-4">
                 <div className="flex flex-wrap items-center gap-3">

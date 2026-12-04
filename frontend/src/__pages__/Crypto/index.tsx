@@ -6,6 +6,7 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react'
 import { ApiError, cryptoApi } from '@/api'
@@ -25,6 +26,7 @@ import { LineChart, type ChartPoint, type ChartSeries } from '@/components/chart
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialogs'
+import { EmptyState, SkeletonRows } from '@/components/ui/empty-state'
 import { Field, Input } from '@/components/ui/field'
 import { FilterSelect } from '@/components/ui/overlays'
 import { SegmentedControl } from '@/components/ui/toggles'
@@ -582,21 +584,32 @@ export function CryptoPage() {
 
         {/* Wallets */}
         {wallets.error ? (
-          <Card className="flex flex-col items-center gap-2 p-6 text-center">
+          <Card className="flex flex-col items-center gap-2 text-center">
             <p className="text-label text-fg-secondary">{t('state.error')}</p>
             <Button variant="subtle" size="sm" onClick={refresh}>
               {t('state.retry')}
             </Button>
           </Card>
         ) : wallets.loading && !wallets.data ? (
-          <p className="text-label text-fg-tertiary">{t('state.loading')}</p>
+          <Card className="content-card--reserved">
+            <p className="sr-only" role="status">
+              {t('state.loading')}
+            </p>
+            <SkeletonRows rows={3} />
+          </Card>
         ) : items.length === 0 ? (
-          <Card className="flex flex-col items-center gap-3 p-8 text-center">
-            <p className="text-label text-fg-secondary">{t('crypto.empty')}</p>
-            <Button size="sm" className="gap-1.5" onClick={() => setConnectOpen(true)}>
-              <Plus className="size-4" aria-hidden="true" />
-              {t('crypto.add')}
-            </Button>
+          <Card className="content-card--reserved">
+            <EmptyState
+              icon={Wallet}
+              title={t('crypto.empty')}
+              role="status"
+              action={
+                <Button size="sm" className="gap-1.5" onClick={() => setConnectOpen(true)}>
+                  <Plus className="size-4" aria-hidden="true" />
+                  {t('crypto.add')}
+                </Button>
+              }
+            />
           </Card>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

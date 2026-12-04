@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ChevronLeft, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { useI18n, type TranslationKey } from '@/i18n'
+import { spring } from '@/__shared__/motion'
+import { ROUTER_STATE_HERO, type HeroRouterState } from '@/__shared__/constants/router-state'
+import { accountHeroId } from '@/components/data/AccountCard'
 import { cn } from '@/__shared__/utils/cn'
 import type { AccountKind, RecordItem } from '@/__shared__/types/models'
 import { ApiError } from '@/api'
@@ -31,6 +35,13 @@ import {
 } from '@/components/ui/overlays'
 import { Dialog, DialogContent } from '@/components/ui/dialogs'
 import { QueryError } from '@/components/data/QueryError'
+import {
+  useArrivalHighlight,
+  useLeavingList,
+  useRevealRow,
+  rowLayoutTransition,
+  rowVariants,
+} from '@/components/records/list-motion'
 
 const KIND_LABEL: Record<AccountKind, TranslationKey> = {
   checking: 'accounts.type.checking',
@@ -53,6 +64,17 @@ export function AccountDetailPage() {
   const { toast } = useToast()
   const { t, locale } = useI18n()
   const { accountId } = useParams()
+  const location = useLocation()
+  const reduced = Boolean(useReducedMotion())
+
+  /* Shared-layout arrival: the dashboard marks which account card it opened
+     (location.state.hero). The headline wears that id and the tile is projected
+     into it — motion's documented "shared element to another page" recipe. Only
+     the account that was actually tapped gets the pair: reaching this page from
+     the accounts list or a deep link leaves state empty and the headline is
+     just a headline. On reload the state survives (history), which is what keeps
+     the back gesture projecting the tile home. */
+  const heroFrom = (location.state as HeroRouterState | null)?.[ROUTER_STATE_HERO]
 
   const accounts = useFinanceStore((state) => state.accounts)
   const baseCurrency = useFinanceStore((state) => state.baseCurrency)
@@ -69,6 +91,8 @@ export function AccountDetailPage() {
   const [selected, setSelected] = useState<string[]>([])
 
   const account = accounts.find((item) => item.id === String(accountId))
+  /** The id is honoured only for the account that was actually opened from the dashboard */
+  const heroId = account && heroFrom === accountHeroId(account.id) ? heroFrom : undefined
 
   /* Records of this exact account: the page can be opened via a direct link,
      so we load the list here instead of taking it from the shared Records store */
@@ -95,13 +119,21 @@ export function AccountDetailPage() {
 
   const accountRecords = useMemo(() => recordsQuery.data ?? [], [recordsQuery.data])
 
+  /* Deleted rows stay on screen for their exit animation: the reload below
+     replaces the array wholesale, so React would otherwise drop the row before
+     it could leave. Order and content are the same records either way. */
+  const rows = useLeavingList(accountRecords, (item: RecordItem) => item.id)
+  /** A record created from this page arrives highlighted, as on the Records page. */
+  const arrived = useArrivalHighlight()
+  useRevealRow(arrived, !recordsQuery.loading)
+
   const groups = useMemo(() => {
     const byDate = new Map<string, RecordItem[]>()
-    accountRecords.forEach((item) => {
-      byDate.set(item.date, [...(byDate.get(item.date) ?? []), item])
+    rows.forEach((row) => {
+      byDate.set(row.item.date, [...(byDate.get(row.item.date) ?? []), row.item])
     })
     return [...byDate.entries()]
-  }, [accountRecords])
+  }, [rows])
 
   if (!account) {
     return (
@@ -207,7 +239,17 @@ export function AccountDetailPage() {
             {t('account.detail')}
           </Link>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-title font-semibold tracking-snug text-fg-primary">{account.name}</h1>
+            {/* The shared-layout target of the dashboard tile: it grows out of
+                the card that was tapped. The h1 keeps its classes, its text and
+                its place in the heading order — motion adds transform and radius
+                only, and a reduced-motion user gets the plain headline. */}
+            <motion.h1
+              layoutId={heroId}
+              transition={reduced ? { duration: 0 } : spring.layout}
+              className="text-title font-semibold tracking-snug text-fg-primary"
+            >
+              {account.name}
+            </motion.h1>
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="subtle" size="sm" onClick={() => setDialogOpen(true)}>
                 {t('common.edit')}
@@ -339,7 +381,16 @@ export function AccountDetailPage() {
               const dayTotal = items.reduce((sum, item) => sum + item.amount, 0)
               return (
                 <div key={date}>
-                  <div className="flex items-center justify-between gap-2 border-t border-stroke-subtle bg-surface-2/40 px-4 py-1.5">
+                  {/* Sticky day header: the date stays readable while its rows
+                      scroll under it. Only the layer moves — the text, the level
+                      and the order of the headings are unchanged. */}
+                  <motion.div
+                    data-day-header=""
+                    initial={reduced ? false : 'enter'}
+                    animate={reduced ? undefined : 'center'}
+                    variants={rowVariants}
+                    className="sticky top-[var(--header-h,0px)] z-sticky flex items-center justify-between gap-2 border-t border-stroke-subtle bg-surface-2/40 px-4 py-1.5 [backdrop-filter:blur(6px)]"
+                  >
                     <span className="text-caption font-medium text-fg-secondary">
                       {new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
                         day: 'numeric',
@@ -348,14 +399,23 @@ export function AccountDetailPage() {
                       }).format(new Date(`${date}T00:00:00`))}
                     </span>
                     <Amount value={dayTotal} currency={account.currency} size="xs" />
-                  </div>
+                  </motion.div>
                   <ul>
+                    <AnimatePresence initial={false}>
                     {items.map((item, index) => (
-                      <li
+                      <motion.li
                         key={item.id}
+                        layout="position"
+                        data-row-id={item.id}
+                        variants={rowVariants}
+                        initial={reduced ? undefined : 'enter'}
+                        animate={reduced ? undefined : 'center'}
+                        exit="exit"
+                        transition={{ layout: rowLayoutTransition }}
                         className={cn(
-                          'flex items-center gap-3 px-4 py-2.5 transition-colors duration-fast hover:bg-surface-2/70',
+                          'scroll-mt-28 flex items-center gap-3 px-4 py-2.5 transition-colors duration-fast hover:bg-surface-2/70',
                           index > 0 && 'border-t border-stroke-subtle',
+                          arrived === item.id && 'bg-accent-soft',
                         )}
                       >
                         <span className="hidden sm:block">
@@ -388,7 +448,7 @@ export function AccountDetailPage() {
                               <MoreHorizontal className="size-4" aria-hidden="true" />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
+                          <DropdownMenuContent align="end" className="relative">
                             <DropdownMenuItem onSelect={() => onEditRecord?.(item)}>
                               {t('common.edit')}
                             </DropdownMenuItem>
@@ -400,8 +460,9 @@ export function AccountDetailPage() {
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
-                      </li>
+                      </motion.li>
                     ))}
+                    </AnimatePresence>
                   </ul>
                 </div>
               )

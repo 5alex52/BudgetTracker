@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, type ReactNode } from 'react'
 import type { Currency } from '@/__shared__/types/models'
 import { useI18n } from '@/i18n'
 import { cn } from '@/__shared__/utils/cn'
@@ -21,6 +21,12 @@ export interface AmountProps {
   tone?: 'auto' | 'neutral' | 'positive' | 'negative'
   size?: 'xs' | 'sm' | 'md' | 'lg'
   className?: string
+  /**
+   * Replaces only the digit run (sign and currency are still Amount's), for a
+   * live counter. The caller's node is aria-hidden and must print the same
+   * digits as the aria-label — see AnimatedAmount in pages/Dashboard.
+   */
+  children?: ReactNode
 }
 
 const SIZE: Record<NonNullable<AmountProps['size']>, string> = {
@@ -41,6 +47,7 @@ function AmountImpl({
   tone = 'auto',
   size = 'md',
   className,
+  children,
 }: AmountProps) {
   const { number } = useI18n()
   const abs = Math.abs(value)
@@ -66,7 +73,7 @@ function AmountImpl({
     >
       <span aria-hidden="true">
         {sign}
-        {formatted}
+        {children ?? formatted}
       </span>
       <span className="text-[0.78em] font-normal text-fg-tertiary" aria-hidden="true">
         {symbolOf(currency)}

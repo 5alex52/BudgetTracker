@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { CalendarClock, Tags } from 'lucide-react'
+import { EASE_OUT, RISE, durations, reducedDurations } from '@/__shared__/motion'
 import { useI18n } from '@/i18n'
 import type { RecordItem } from '@/__shared__/types/models'
 import type { TransactionTypeValue } from '@/api/types'
@@ -9,6 +11,7 @@ import { useRecordsStore } from '@/store/records'
 import { Dialog, DialogContent } from '@/components/ui/dialogs'
 import { Button } from '@/components/ui/button'
 import { Field, Input, Textarea } from '@/components/ui/field'
+import { DatePicker } from '@/components/ui/date-picker'
 import { SegmentedControl, Switch } from '@/components/ui/toggles'
 import { FilterSelect } from '@/components/ui/overlays'
 import { useToast } from '@/components/ui/toast'
@@ -26,6 +29,23 @@ function parseAmount(value: string): number | null {
 /** Form date and time → ISO without a timezone (the server stores "naive" time). */
 function toIso(date: string, time: string): string {
   return `${date}T${time || '00:00'}:00`
+}
+
+/**
+ * The form's two columns arrive one after the other: a rise of RISE px, 40 ms
+ * apart, on the house ease. Nothing here moves a field into place — the blocks
+ * are in their final position from the first frame — so typing can start at
+ * once. Under reduced motion they render settled (the caller passes initial=false).
+ */
+const fieldCascade = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.04, delayChildren: 0.02 } },
+}
+
+const fieldBlock = {
+  hidden: { opacity: 0, y: RISE },
+  show: { opacity: 1, y: 0, transition: { duration: durations.base, ease: EASE_OUT } },
+  '@reduced': { opacity: 1, y: 0, transition: { duration: reducedDurations.base, ease: EASE_OUT } },
 }
 
 /**
@@ -50,6 +70,11 @@ export function AddRecordDialog({
   const editing = Boolean(record)
   const { t } = useI18n()
   const { toast } = useToast()
+  /* The form fields arrive one after another while the sheet opens. The groups
+     are the form's own blocks (type switch, amount, account, category, note /
+     the details column) — the cascade never delays a field the user is about to
+     type into: it starts after the sheet has settled and lasts under 150 ms. */
+  const reduced = Boolean(useReducedMotion())
 
   const accounts = useFinanceStore((state) => state.accounts)
   const categories = useFinanceStore((state) => state.categories)
@@ -256,6 +281,9 @@ export function AddRecordDialog({
       <DialogContent
         title={editing ? t('recordForm.editTitle') : t('recordForm.title')}
         description={t('recordForm.subtitle')}
+        // mobile: bottom sheet with its own scroll area and a draggable handle;
+        // from md: the two-column dialog
+        draggable
         className="[--dialog-w:min(760px,calc(100vw-2rem))]"
         footer={
           <div className="flex items-center justify-end gap-2">
@@ -271,9 +299,19 @@ export function AddRecordDialog({
           </div>
         }
       >
-        <div className="grid gap-5 md:grid-cols-[1.2fr_1fr]">
+        {/* Field cascade: the blocks below rise 40 ms apart while the sheet opens.
+            `initial` is read on mount only, so switching the record type or
+            picking a category never replays it. The container is keyed by the
+            open state: a reopened dialog starts its cascade from the top again. */}
+        <motion.div
+          key={open ? 'open' : 'closed'}
+          initial={reduced ? false : 'hidden'}
+          animate="show"
+          variants={fieldCascade}
+          className="grid gap-5 md:grid-cols-[1.2fr_1fr]"
+        >
           {/* Left column: amount, account, category, note */}
-          <div className={cn('space-y-4 rounded-md border p-4', accent.border)}>
+          <motion.div variants={fieldBlock} className={cn('space-y-4 rounded-md border p-4', accent.border)}>
             <div className={cn('flex gap-2', accent.chip)}>
               <SegmentedControl
                 aria-label={t('recordForm.type')}
@@ -303,7 +341,6 @@ export function AddRecordDialog({
                 placeholder="0,00"
                 invalid={amountInvalid}
                 className={cn('text-metric', accent.text)}
-                autoFocus
               />
             </Field>
 
@@ -393,23 +430,17 @@ export function AddRecordDialog({
                 rows={2}
               />
             </Field>
-          </div>
+          </motion.div>
 
           {/* Right column: "other details" */}
-          <div className="space-y-4">
+          <motion.div variants={fieldBlock} className="space-y-4">
             <div className="rounded-md bg-surface-2/60 p-3">
               <p className="mb-2 flex items-center gap-1.5 text-caption font-medium uppercase tracking-wide text-fg-tertiary">
                 <CalendarClock className="size-3.5" aria-hidden="true" />
                 {t('recordForm.date')}
               </p>
               <div className="grid grid-cols-2 gap-2">
-                <Input
-                  type="date"
-                  value={date}
-                  onChange={(event) => setDate(event.target.value)}
-                  aria-label={t('recordForm.date')}
-                  inputSize="sm"
-                />
+                <DatePicker value={date} onChange={setDate} ariaLabel={t('recordForm.date')} inputSize="sm" />
                 <Input
                   type="time"
                   value={time}
@@ -471,8 +502,8 @@ export function AddRecordDialog({
                 <CategoryIcon name="circle" className="inline size-3" />
               </p>
             )}
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       </DialogContent>
     </Dialog>
   )

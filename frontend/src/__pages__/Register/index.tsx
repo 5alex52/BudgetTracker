@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { ArrowRight, ShieldCheck } from 'lucide-react'
+import { ShieldCheck } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/store/auth'
 import { authApi } from '@/api'
@@ -12,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/field'
 import { useToast } from '@/components/ui/toast'
 import { LanguageSwitcher, ThemeSwitcher } from '@/components/layout/Switchers'
+import { AMBIENT, duration, EASE_OUT, RISE } from '@/__shared__/motion'
 
 /** Minimum password length: the same check as on the server. */
 const MIN_PASSWORD = 8
@@ -29,6 +31,7 @@ export function RegisterPage() {
   const { toast } = useToast()
   const signIn = useAuthStore((state) => state.signIn)
   const status = useAuthStore((state) => state.status)
+  const reduced = useReducedMotion()
 
   const [firstname, setFirstname] = useState('')
   const [lastname, setLastname] = useState('')
@@ -103,13 +106,6 @@ export function RegisterPage() {
               {t('register.headline')}
             </h1>
             <p className="mt-3 max-w-xl text-body leading-relaxed text-fg-secondary">{t('register.subline')}</p>
-            <Link
-              to="/features"
-              className="mt-3 inline-flex items-center gap-1.5 rounded-xs text-label font-medium text-accent hover:underline"
-            >
-              {t('login.learnMore')}
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
 
             <div className="mt-8 max-w-xl">
               <GlassSurface level="md" className="p-4">
@@ -121,7 +117,35 @@ export function RegisterPage() {
             </div>
           </section>
 
-          <section className="order-1 lg:order-2">
+          <section className="relative order-1 lg:order-2">
+            {/* Soft aura behind the glass — same bloom as the login card, so the
+                two screens read as one door with two faces. Decorative, behind
+                the material, blur only. */}
+            <motion.span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-6 -z-10 rounded-[32px] bg-accent/20 blur-3xl"
+              initial={reduced ? false : { opacity: 0, scale: 0.94 }}
+              animate={
+                reduced
+                  ? { opacity: 0.5, scale: 1 }
+                  : { opacity: [0.35, 0.6, 0.35], scale: [1, 1.04, 1] }
+              }
+              transition={
+                reduced
+                  ? { duration: duration('overlayIn', true) }
+                  : {
+                      duration: AMBIENT.auraDuration,
+                      ease: EASE_OUT,
+                      repeat: Infinity,
+                      repeatDelay: AMBIENT.auraRepeatDelay,
+                    }
+              }
+            />
+            <motion.div
+              initial={reduced ? false : { opacity: 0, y: RISE }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: duration(reduced ? 'overlayIn' : 'base', Boolean(reduced)), ease: EASE_OUT }}
+            >
             <GlassSurface level="lg" className="p-6">
               <h2 className="text-title font-semibold text-fg-primary">{t('register.title')}</h2>
 
@@ -186,6 +210,7 @@ export function RegisterPage() {
                 </Link>
               </p>
             </GlassSurface>
+            </motion.div>
           </section>
         </div>
       </div>

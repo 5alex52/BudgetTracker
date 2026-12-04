@@ -49,8 +49,8 @@ function App() {
       <I18nProvider>
         <BrowserRouter>
           <AppRoot>
-            <SessionGate>
-              <RecordDialogProvider value={{ openCreate: openAddRecord, openEdit: openEditRecord }}>
+            <RecordDialogProvider value={{ openCreate: openAddRecord, openEdit: openEditRecord }}>
+              <SessionGate>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/register" element={<RegisterPage />} />
@@ -81,8 +81,8 @@ function App() {
                   }}
                   record={editingRecord}
                 />
-              </RecordDialogProvider>
-            </SessionGate>
+              </SessionGate>
+            </RecordDialogProvider>
           </AppRoot>
         </BrowserRouter>
       </I18nProvider>

@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react'
-import { LayoutGrid, MoreHorizontal, Plus, Sparkles } from 'lucide-react'
+import { ChartLine, LayoutGrid, MoreHorizontal, Plus, Sparkles, Wallet } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { motion, useReducedMotion } from 'framer-motion'
 import { useI18n } from '@/i18n'
+import { AnimatedNumber, MotionBoundary, ScrollHost, Stage, StageItem } from '@/components/motion'
+import { ROUTER_STATE_HERO } from '@/__shared__/constants/router-state'
+import { spring } from '@/__shared__/motion'
 import { accountsApi, analyticsApi } from '@/api'
 import { toBalancePoints, toCashflowPoints, toDonutSegments } from '@/api/mappers'
 import { toLocalDateISO } from '@/__shared__/utils/format'
@@ -9,12 +13,13 @@ import { useApiQuery } from '@/hooks/useApi'
 import { useAuthStore } from '@/store/auth'
 import { useFinanceStore } from '@/store/finance'
 import { AppShell } from '@/components/layout/AppShell'
-import { AccountCard } from '@/components/data/AccountCard'
+import { accountHeroId, AccountCard } from '@/components/data/AccountCard'
 import { QueryError } from '@/components/data/QueryError'
 import { useRecordDialog } from '@/components/records/RecordDialogContext'
-import { PeriodPicker } from '@/components/data/PeriodPicker'
+import { DEFAULT_UNCONTROLLED_PERIOD, PeriodPicker, presetRange } from '@/components/data/PeriodPicker'
 import { Amount, TrendBadge } from '@/components/data/Amount'
 import { Card, CardHeader } from '@/components/ui/card'
+import { EmptyState, SkeletonBlock, SkeletonRows } from '@/components/ui/empty-state'
 import { Button } from '@/components/ui/button'
 import { BarChart, DonutChart, LineChart } from '@/components/charts/charts'
 import { SegmentedControl } from '@/components/ui/toggles'
@@ -27,6 +32,41 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/overlays'
+
+/**
+ * Money that glides to its new value instead of swapping text.
+ *
+ * The accessible text is owned by Amount (sign, currency symbol, aria-label with
+ * the final value); AnimatedNumber fills the aria-hidden digits in place, so a
+ * screen reader never hears a count-up and the element keeps tabular figures —
+ * the width does not change while the number runs. Only the digit run is
+ * replaced: the sign and the currency stay exactly as Amount renders them.
+ */
+function AnimatedAmount({
+  value,
+  currency,
+  size = 'sm',
+  tone = 'neutral',
+  className,
+}: {
+  value: number
+  currency?: import('@/__shared__/types/models').Currency
+  size?: 'xs' | 'sm' | 'md' | 'lg'
+  tone?: 'neutral' | 'positive' | 'negative'
+  className?: string
+}) {
+  const { number } = useI18n()
+  /* useI18n hands back a locale-bound formatter, so the memo only has to follow it */
+  const format = useMemo(
+    () => (v: number) => number(Math.abs(v), { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    [number],
+  )
+  return (
+    <Amount value={value} currency={currency} size={size} tone={tone} className={className}>
+      <AnimatedNumber value={Math.abs(value)} format={format} className="tabular-nums" />
+    </Amount>
+  )
+}
 
 /** Base period boundaries: day, week or month shifted back. */
 function periodBounds(period: 'day' | 'week' | 'month', offset: number) {
@@ -66,12 +106,17 @@ export function DashboardPage() {
   const { t, locale } = useI18n()
   const { openCreate: onAddRecord } = useRecordDialog()
   const navigate = useNavigate()
+  const reduced = Boolean(useReducedMotion())
 
   const accounts = useFinanceStore((state) => state.accounts)
   const baseCurrency = useFinanceStore((state) => state.baseCurrency)
 
-  /* Period: current month by default, an arbitrary range can be picked */
-  const [range, setRange] = useState<import('react-day-picker').DateRange | undefined>(undefined)
+  /* Period: the same default the picker reports, but resolved before the first
+     render. Starting from `undefined` requests the settings period first and
+     replaces it a frame later — a month of zeros on a freshly started month. */
+  const [range, setRange] = useState<import('react-day-picker').DateRange | undefined>(() =>
+    presetRange(DEFAULT_UNCONTROLLED_PERIOD),
+  )
   const [monthOffset, setMonthOffset] = useState(0)
   const [accountDialogOpen, setAccountDialogOpen] = useState(false)
   const [comparison, setComparison] = useState<'cashflow' | 'expense' | 'income'>('cashflow')
@@ -252,394 +297,494 @@ export function DashboardPage() {
 
   return (
     <AppShell onAddRecord={onAddRecord}>
-      {/* Account cards */}
-      <section aria-label={t('nav.accounts')} className="mb-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-          {cards.map((account) => (
-            <AccountCard
-              key={account.id}
-              account={account}
-              onOpen={() => navigate(`/accounts/${account.id}`)}
-            />
-          ))}
-          <button
-            type="button"
-            onClick={() => setAccountDialogOpen(true)}
-            className="flex h-[50px] items-center justify-center gap-1.5 rounded-md border border-dashed border-stroke-strong text-caption text-fg-tertiary transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-45 xl:hidden"
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-            {t('dashboard.addAccount')}
-          </button>
-        </div>
-        {accounts.length === 0 && (
-          <button
-            type="button"
-            onClick={() => setAccountDialogOpen(true)}
-            className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-stroke-strong py-3 text-caption text-fg-tertiary transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-            {t('dashboard.addAccount')}
-          </button>
-        )}
-      </section>
-
-      {/* Month toolbar */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <PeriodPicker
-          label={range ? rangeLabel : defaultLabel}
-          range={range}
-          onRangeChange={setRange}
-          defaultMonth={bounds.month}
-          onPrev={() => {
-            setRange(undefined)
-            setMonthOffset((value) => value - 1)
-          }}
-          onNext={() => {
-            setRange(undefined)
-            setMonthOffset((value) => value + 1)
-          }}
-        />
-      </div>
-
-      {/* Load failure: otherwise zeros in KPIs look like real data */}
-      <QueryError
-        error={summary.error ?? balanceSeries.error ?? cashflowSeries.error ?? expenseStructure.error ?? byAccount.error}
-        className="mb-4"
-      />
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Overview: three KPIs + balance line */}
-        <Card className="lg:col-span-2">
-          <CardHeader
-            title={t('dashboard.overview')}
-            subtitle={summary.loading ? t('state.loading') : rangeLabel}
-            actions={
-              <>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={t('dashboard.customize')}>
-                      <LayoutGrid className="size-4" aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-56">
-                    <DropdownMenuLabel>{t('dashboard.customize')}</DropdownMenuLabel>
-                    {(['balance', 'cashflow', 'expenses'] as const).map((key) => (
-                      <DropdownMenuItem
-                        key={key}
-                        onSelect={(event) => {
-                          // The menu closes itself: don't let it reset the selection
-                          event.preventDefault()
-                          setHiddenKpi((prev) =>
-                            prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
-                          )
-                        }}
-                      >
-                        <span className="mr-1.5 inline-block w-3 text-accent">
-                          {hiddenKpi.includes(key) ? '' : '✓'}
-                        </span>
-                        {t(`dashboard.${key}`)}
-                      </DropdownMenuItem>
-                    ))}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => navigate('/settings')}>
-                      {t('nav.settings')}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={t('common.more')}>
-                      <MoreHorizontal className="size-4" aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-56">
-                    <DropdownMenuItem onSelect={() => navigate('/analytics')}>
-                      {t('nav.analytics')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => navigate('/records')}>
-                      {t('nav.records')}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </>
-            }
-          />
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {([
-              { key: 'balance' as const, label: t('dashboard.balance'), value: totalBalance, currency: baseCurrency },
-              { key: 'cashflow' as const, label: t('dashboard.cashflow'), value: totals?.net ?? 0, currency: baseCurrency },
-              { key: 'expenses' as const, label: t('dashboard.expenses'), value: -(totals?.expense ?? 0), currency: baseCurrency },
-            ]).filter((item) => !hiddenKpi.includes(item.key)).map((item) => (
-              <div key={item.label} className="flex flex-col gap-1">
-                <span className="text-overline uppercase text-fg-tertiary">{item.label}</span>
-                <Amount
-                  value={item.value}
-                  currency={item.currency}
-                  size="sm"
-                  tone="neutral"
-                />
-              </div>
-            ))}
-          </div>
-          {balancePoints.length > 1 ? (
-            <LineChart
-              className="mt-2"
-              points={balanceChart}
-              dashedKey="forecast"
-              ariaLabel={`${t('dashboard.balance')} ${rangeLabel}`}
-              height={140}
-            />
-          ) : (
-            <p className="mt-4 text-caption text-fg-tertiary">
-              {balanceSeries.loading ? t('state.loading') : t('state.empty')}
-            </p>
-          )}
-        </Card>
-
-        {/* Period comparison */}
-        <Card>
-          <CardHeader title={t('dashboard.periodComparison')} subtitle={t('dashboard.vsPrevious')} />
-          <div className="mt-3">
-            <SegmentedControl
-              aria-label={t('dashboard.periodComparison')}
-              value={comparison}
-              onValueChange={(value) => setComparison(value as typeof comparison)}
-              items={[
-                { value: 'cashflow', label: t('dashboard.cashflow') },
-                { value: 'expense', label: t('dashboard.expenses') },
-                { value: 'income', label: t('dashboard.incomes') },
-              ]}
-            />
-          </div>
-          {comparisonPoints.length > 1 ? (
-            <LineChart
-              className="mt-3"
-              points={comparisonPoints}
-              ariaLabel={t('dashboard.periodComparison')}
-              height={150}
-            />
-          ) : (
-            <p className="mt-3 text-caption text-fg-tertiary">
-              {previousSeries.loading ? t('state.loading') : t('state.empty')}
-            </p>
-          )}
-        </Card>
-
-        {/* Balance dynamics */}
-        <Card>
-          <CardHeader
-            title={t('dashboard.balanceDynamics')}
-            subtitle={t('dashboard.vsPrevious')}
-            actions={
-              change?.net !== null && change?.net !== undefined ? (
-                <TrendBadge value={change.net} />
-              ) : undefined
-            }
-          />
-          <Amount value={totalBalance} currency={baseCurrency} size="lg" tone="neutral" className="mt-2" />
-          {balancePoints.length > 1 ? (
-            <LineChart
-              className="mt-2"
-              points={balancePoints}
-              ariaLabel={t('dashboard.balanceDynamics')}
-              height={120}
-            />
-          ) : (
-            <p className="mt-2 text-caption text-fg-tertiary">{t('state.empty')}</p>
-          )}
-        </Card>
-
-        {/* Cashflow */}
-        <Card>
-          <CardHeader
-            title={t('dashboard.cashflowTitle')}
-            subtitle={t('dashboard.vsPrevious')}
-            actions={
-              change?.income !== null && change?.income !== undefined ? (
-                <TrendBadge value={change.income} />
-              ) : undefined
-            }
-          />
-          <Amount
-            value={totals?.net ?? 0}
-            currency={baseCurrency}
-            size="lg"
-            tone="neutral"
-            className="mt-2"
-          />
-          <div className="mt-3 flex flex-wrap items-center gap-4 text-caption">
-            <span className="flex items-center gap-1.5 text-fg-secondary">
-              <span className="size-2 rounded-pill bg-positive" aria-hidden="true" />
-              {t('dashboard.incomes')}
-              <Amount value={totals?.income ?? 0} size="xs" tone="positive" className="ml-1" />
-            </span>
-            <span className="flex items-center gap-1.5 text-fg-secondary">
-              <span className="size-2 rounded-pill bg-negative" aria-hidden="true" />
-              {t('dashboard.expenses')}
-              <Amount value={-(totals?.expense ?? 0)} size="xs" tone="negative" className="ml-1" />
-            </span>
-          </div>
-          {cashflowPoints.length > 0 ? (
-            <BarChart
-              className="mt-3"
-              points={cashflowPoints}
-              ariaLabel={t('dashboard.cashflowTitle')}
-              height={120}
-            />
-          ) : (
-            <p className="mt-3 text-caption text-fg-tertiary">{t('state.empty')}</p>
-          )}
-        </Card>
-
-        {/* Spending breakdown */}
-        <Card>
-          <CardHeader title={t('dashboard.expenseStructure')} subtitle={rangeLabel} />
-          {segments.length > 0 ? (
-            <div className="mt-3 flex items-center gap-4">
-              <DonutChart
-                segments={segments}
-                ariaLabel={t('dashboard.expenseStructure')}
-                center={
-                  <span className="flex flex-col items-center">
-                    <Amount value={-(totals?.expense ?? 0)} size="sm" tone="negative" />
-                  </span>
-                }
-                size={132}
-                thickness={14}
-              />
-              <ul className="min-w-0 flex-1 space-y-1.5">
-                {segments.map((item) => (
-                  <li key={item.name} className="flex items-center gap-2 text-caption">
-                    <span
-                      className="size-2 shrink-0 rounded-pill"
-                      style={{ backgroundColor: item.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate text-fg-secondary">{item.name}</span>
-                    <Amount value={-item.value} size="xs" tone="neutral" className="ml-auto" />
-                  </li>
+      {/* Everything below is ONE cascade. MotionBoundary gives the page a single
+          stagger budget, so the sections enter one after another — 40 ms apart,
+          and the budget stops at 8 animated elements, which is why the stage list
+          is split into three Stages (accounts / toolbar+error / the grid of cards)
+          instead of one Stage per card. Ordering below is the reading order of the
+          questions the page answers: where the money is → how the period went →
+          is it growing → better or worse than last month → what exactly was it →
+          the long read that explains it. */}
+      <ScrollHost className="contents">
+        <MotionBoundary>
+          {/* Accounts: identity first — "where the money is" answers the question
+              the page is opened with, before any period is chosen. */}
+          <StageItem as="div" className="mb-4">
+            <section aria-label={t('nav.accounts')}>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+                {cards.map((account) => (
+                  <AccountCard
+                    key={account.id}
+                    account={account}
+                    shared={cards.length === 1}
+                    onOpen={() => navigate(`/accounts/${account.id}`, { state: { [ROUTER_STATE_HERO]: accountHeroId(account.id) } })}
+                  />
                 ))}
-              </ul>
-            </div>
-          ) : (
-            <p className="mt-3 text-caption text-fg-tertiary">
-              {expenseStructure.loading ? t('state.loading') : t('state.empty')}
-            </p>
-          )}
-        </Card>
-
-        {/* Spending by account */}
-        <Card>
-          <CardHeader title={t('dashboard.expenseByAccount')} subtitle={rangeLabel} />
-          {accountExpenses.length > 0 ? (
-            <ul className="mt-3 space-y-1.5">
-              {accountExpenses.map((item) => (
-                <li key={item.account_id} className="flex items-center gap-2 text-caption">
-                  <span className="min-w-0 flex-1 truncate text-fg-secondary">{item.name}</span>
-                  <Amount value={-item.expense} size="xs" tone="negative" />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-3 text-caption text-fg-tertiary">
-              {byAccount.loading ? t('state.loading') : t('state.empty')}
-            </p>
-          )}
-        </Card>
-
-        {/* Premium widget: content depends on the plan */}
-        <Card className="lg:col-span-3">
-          <div className="flex flex-wrap items-start gap-4">
-            <span className="grid size-10 place-items-center rounded-md bg-accent-soft text-accent-on-soft">
-              <Sparkles className="size-5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="text-headline font-semibold text-fg-primary">
-                {t('dashboard.spendingCharacter')}
-              </h2>
-            </div>
-          </div>
-
-            <div className="mt-4 space-y-5">
-              {/* Metrics */}
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <div className="flex flex-col gap-1">
-                  <span className="text-overline uppercase text-fg-tertiary">{t('dashboard.topCategory')}</span>
-                  <span className="truncate text-label font-medium text-fg-primary">
-                    {spendingStats.topCategory ?? '—'}
-                  </span>
-                  <span className="text-caption text-fg-tertiary">
-                    {spendingStats.topShare === null ? '—' : `${spendingStats.topShare.toFixed(0)}%`}
-                  </span>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-overline uppercase text-fg-tertiary">{t('dashboard.avgPerDay')}</span>
-                  <Amount value={spendingStats.avgPerDay} currency={baseCurrency} size="sm" tone="neutral" />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-overline uppercase text-fg-tertiary">{t('dashboard.busiestDay')}</span>
-                  <span className="truncate text-label font-medium text-fg-primary">
-                    {spendingStats.busiestDay ?? '—'}
-                  </span>
-                  <Amount value={spendingStats.busiestDayValue} currency={baseCurrency} size="sm" tone="negative" />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-overline uppercase text-fg-tertiary">{t('dashboard.totalTransactions')}</span>
-                  <span className="text-label font-medium text-fg-primary">
-                    {spendingStats.totalTransactions}
-                  </span>
-                  <span className="text-caption text-fg-tertiary">
-                    {t('dashboard.avgTx')}: {spendingStats.avgTransaction > 0 ? spendingStats.avgTransaction.toFixed(2) : '—'} {baseCurrency}
-                  </span>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setAccountDialogOpen(true)}
+                  className="flex h-[50px] items-center justify-center gap-1.5 rounded-md border border-dashed border-stroke-strong text-caption text-fg-tertiary transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-45 xl:hidden"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  {t('dashboard.addAccount')}
+                </button>
               </div>
+              {accounts.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => setAccountDialogOpen(true)}
+                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-stroke-strong py-3 text-caption text-fg-tertiary transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  {t('dashboard.addAccount')}
+                </button>
+              )}
+            </section>
+          </StageItem>
 
-              {/* Category breakdown */}
-              {spendingStats.topCategories.length > 0 && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-caption font-medium text-fg-secondary">
-                      {t('dashboard.categoryBreakdown')}
-                    </span>
-                    <span className="text-caption text-fg-tertiary">
-                      {spendingStats.categoryCount} {t('dashboard.categories')}
-                    </span>
-                  </div>
-                  <div className="space-y-2">
-                    {spendingStats.topCategories.map((cat, idx) => (
-                      <div key={cat.name} className="space-y-1">
-                        <div className="flex items-center gap-2 text-caption">
-                          <span className="min-w-0 flex-1 truncate text-fg-secondary">
-                            {cat.name}
-                          </span>
-                          <span className="shrink-0 text-fg-tertiary">
-                            {cat.transactions} {t('dashboard.tx')}
-                          </span>
-                          <span className="shrink-0 text-fg-tertiary">
-                            {cat.share.toFixed(0)}%
-                          </span>
-                          <Amount value={-cat.value} size="xs" tone="negative" />
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-                          <div
-                            className="h-full rounded-full transition-all"
-                            style={{
-                              width: `${cat.share}%`,
-                              backgroundColor: `var(--chart-${(idx % 6) + 1})`,
-                            }}
+          {/* Period toolbar: the controls that choose what "the period" means,
+              directly under the data they filter. */}
+          <StageItem as="div" className="mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <PeriodPicker
+                label={range ? rangeLabel : defaultLabel}
+                range={range}
+                onRangeChange={setRange}
+                defaultMonth={bounds.month}
+                onPrev={() => {
+                  setRange(undefined)
+                  setMonthOffset((value) => value - 1)
+                }}
+                onNext={() => {
+                  setRange(undefined)
+                  setMonthOffset((value) => value + 1)
+                }}
+              />
+            </div>
+          </StageItem>
+
+          {/* Not a section of its own: a load failure has to be read before the
+              numbers, or zeros in the KPIs look like real data. */}
+          <StageItem as="div" className="mb-4">
+            <QueryError
+              error={summary.error ?? balanceSeries.error ?? cashflowSeries.error ?? expenseStructure.error ?? byAccount.error}
+            />
+          </StageItem>
+
+          <Stage as="div" className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            {/* 1. Overview — "how did the period go": three KPIs + the balance
+                line. The widest slot, the first thing the eye lands on. */}
+            <StageItem as="div" className="lg:col-span-2">
+              <Card>
+                <CardHeader
+                  title={t('dashboard.overview')}
+                  subtitle={summary.loading ? <SkeletonBlock className="mt-1 h-3 w-28" /> : rangeLabel}
+                  actions={
+                    <>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon-sm" aria-label={t('dashboard.customize')}>
+                            <LayoutGrid className="size-4" aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-56">
+                          <DropdownMenuLabel>{t('dashboard.customize')}</DropdownMenuLabel>
+                          {(['balance', 'cashflow', 'expenses'] as const).map((key) => (
+                            <DropdownMenuItem
+                              key={key}
+                              onSelect={(event) => {
+                                // The menu closes itself: don't let it reset the selection
+                                event.preventDefault()
+                                setHiddenKpi((prev) =>
+                                  prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+                                )
+                              }}
+                            >
+                              <span className="mr-1.5 inline-block w-3 text-accent">
+                                {hiddenKpi.includes(key) ? '' : '✓'}
+                              </span>
+                              {t(`dashboard.${key}`)}
+                            </DropdownMenuItem>
+                          ))}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem onSelect={() => navigate('/settings')}>
+                            {t('nav.settings')}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon-sm" aria-label={t('common.more')}>
+                            <MoreHorizontal className="size-4" aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-56">
+                          <DropdownMenuItem onSelect={() => navigate('/analytics')}>
+                            {t('nav.analytics')}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => navigate('/records')}>
+                            {t('nav.records')}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </>
+                  }
+                />
+                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {([
+                    { key: 'balance' as const, label: t('dashboard.balance'), value: totalBalance, currency: baseCurrency },
+                    { key: 'cashflow' as const, label: t('dashboard.cashflow'), value: totals?.net ?? 0, currency: baseCurrency },
+                    { key: 'expenses' as const, label: t('dashboard.expenses'), value: -(totals?.expense ?? 0), currency: baseCurrency },
+                  ]).filter((item) => !hiddenKpi.includes(item.key)).map((item) => (
+                    <div key={item.label} className="flex flex-col gap-1">
+                      <span className="text-overline uppercase text-fg-tertiary">{item.label}</span>
+                      {summary.loading || (item.key === 'balance' && balanceOverview.loading) ? (
+                        <SkeletonBlock className="h-4 w-24" />
+                      ) : (
+                        <AnimatedAmount value={item.value} currency={item.currency} />
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {/* A static surface: the chart underneath answers the pointer
+                    on its own (guide, active point, tooltip), so the wrapper
+                    must not advertise a click it doesn't have. No bg, no
+                    shadow, cursor stays auto. */}
+                <div className="mt-2 rounded-lg">
+                  {balancePoints.length > 1 ? (
+                    <LineChart
+                      points={balanceChart}
+                      dashedKey="forecast"
+                      ariaLabel={`${t('dashboard.balance')} ${rangeLabel}`}
+                      height={140}
+                    />
+                  ) : balanceSeries.loading ? (
+                    <SkeletonBlock className="mt-4 h-[140px] w-full" />
+                  ) : (
+                    <EmptyState
+                      size="sm"
+                      icon={ChartLine}
+                      title={t('state.empty')}
+                      hint={t('dashboard.emptyBalanceHint')}
+                      role="status"
+                    />
+                  )}
+                </div>
+              </Card>
+            </StageItem>
+
+            {/* 2. Balance dynamics — the same balance, but as a line over the
+                period with the change badge: the answer to "is it growing?". */}
+            <StageItem as="div">
+              <Card>
+                <CardHeader
+                  title={t('dashboard.balanceDynamics')}
+                  subtitle={t('dashboard.vsPrevious')}
+                  actions={
+                    change?.net !== null && change?.net !== undefined ? (
+                      <TrendBadge value={change.net} />
+                    ) : undefined
+                  }
+                />
+                {balanceOverview.loading ? (
+                  <SkeletonBlock className="mt-2 h-7 w-36" />
+                ) : (
+                  <AnimatedAmount value={totalBalance} currency={baseCurrency} size="lg" className="mt-2" />
+                )}
+                {balancePoints.length > 1 ? (
+                  <LineChart
+                    className="mt-2"
+                    points={balancePoints}
+                    ariaLabel={t('dashboard.balanceDynamics')}
+                    height={120}
+                  />
+                ) : balanceSeries.loading ? (
+                  <SkeletonBlock className="mt-2 h-[120px] w-full" />
+                ) : (
+                  <EmptyState
+                    size="sm"
+                    icon={ChartLine}
+                    title={t('state.empty')}
+                    hint={t('dashboard.emptyBalanceHint')}
+                    role="status"
+                  />
+                )}
+              </Card>
+            </StageItem>
+
+            {/* 3. Period comparison — "better or worse than last month" right
+                after the trend, while the question is still open. */}
+            <StageItem as="div" className="lg:col-span-2">
+              <Card>
+                <CardHeader title={t('dashboard.periodComparison')} subtitle={t('dashboard.vsPrevious')} />
+                <div className="mt-3">
+                  <SegmentedControl
+                    aria-label={t('dashboard.periodComparison')}
+                    value={comparison}
+                    onValueChange={(value) => setComparison(value as typeof comparison)}
+                    items={[
+                      { value: 'cashflow', label: t('dashboard.cashflow') },
+                      { value: 'expense', label: t('dashboard.expenses') },
+                      { value: 'income', label: t('dashboard.incomes') },
+                    ]}
+                  />
+                </div>
+                {comparisonPoints.length > 1 ? (
+                  <LineChart
+                    className="mt-3"
+                    points={comparisonPoints}
+                    ariaLabel={t('dashboard.periodComparison')}
+                    height={150}
+                  />
+                ) : previousSeries.loading ? (
+                  <SkeletonBlock className="mt-3 h-[150px] w-full" />
+                ) : (
+                  <EmptyState
+                    size="sm"
+                    icon={ChartLine}
+                    title={t('state.empty')}
+                    hint={t('dashboard.emptyComparisonHint')}
+                    role="status"
+                  />
+                )}
+              </Card>
+            </StageItem>
+
+            {/* 4. Expense structure — after "better or worse" comes "what
+                exactly": shares and the donut. */}
+            <StageItem as="div">
+              <Card>
+                <CardHeader title={t('dashboard.expenseStructure')} subtitle={rangeLabel} />
+                {segments.length > 0 ? (
+                  <div className="mt-3 flex items-center gap-4">
+                    <DonutChart
+                      segments={segments}
+                      ariaLabel={t('dashboard.expenseStructure')}
+                      center={
+                        <span className="flex flex-col items-center">
+                          <AnimatedAmount value={-(totals?.expense ?? 0)} size="sm" tone="negative" />
+                        </span>
+                      }
+                      size={132}
+                      thickness={14}
+                    />
+                    <ul className="min-w-0 flex-1 space-y-1.5">
+                      {segments.map((item) => (
+                        <li key={item.name} className="flex items-center gap-2 text-caption">
+                          <span
+                            className="size-2 shrink-0 rounded-pill"
+                            style={{ backgroundColor: item.color }}
+                            aria-hidden="true"
                           />
-                        </div>
-                      </div>
+                          <span className="truncate text-fg-secondary">{item.name}</span>
+                          <Amount value={-item.value} size="xs" tone="neutral" className="ml-auto" />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : expenseStructure.loading ? (
+                  <div className="mt-3 flex items-center gap-4" aria-hidden="true">
+                    <SkeletonBlock className="size-[132px] rounded-full" />
+                    <SkeletonRows rows={4} className="flex-1" />
+                  </div>
+                ) : (
+                  <EmptyState
+                    size="sm"
+                    icon={ChartLine}
+                    title={t('state.empty')}
+                    hint={t('dashboard.emptyExpenseHint')}
+                    role="status"
+                  />
+                )}
+              </Card>
+            </StageItem>
+
+            {/* 5. Cashflow and 6. expenses per account: the same period, told
+                from the other side — money in/out, and where it left from.
+                Rows 1–2 run 2+1; row 3 does the same, so its right edge lands
+                on the grid's own right edge instead of leaving a column empty.
+                The wide slot also gives the cashflow bars room to read. */}
+            <StageItem as="div">
+              <Card>
+                <CardHeader
+                  title={t('dashboard.cashflowTitle')}
+                  subtitle={t('dashboard.vsPrevious')}
+                  actions={
+                    change?.income !== null && change?.income !== undefined ? (
+                      <TrendBadge value={change.income} />
+                    ) : undefined
+                  }
+                />
+                {summary.loading ? (
+                  <SkeletonBlock className="mt-2 h-7 w-36" />
+                ) : (
+                  <AnimatedAmount value={totals?.net ?? 0} currency={baseCurrency} size="lg" className="mt-2" />
+                )}
+                <div className="mt-3 flex flex-wrap items-center gap-4 text-caption">
+                  <span className="flex items-center gap-1.5 text-fg-secondary">
+                    <span className="size-2 rounded-pill bg-positive" aria-hidden="true" />
+                    {t('dashboard.incomes')}
+                    <Amount value={totals?.income ?? 0} size="xs" tone="positive" className="ml-1" />
+                  </span>
+                  <span className="flex items-center gap-1.5 text-fg-secondary">
+                    <span className="size-2 rounded-pill bg-negative" aria-hidden="true" />
+                    {t('dashboard.expenses')}
+                    <Amount value={-(totals?.expense ?? 0)} size="xs" tone="negative" className="ml-1" />
+                  </span>
+                </div>
+                {cashflowPoints.length > 0 ? (
+                  <BarChart
+                    className="mt-3"
+                    points={cashflowPoints}
+                    ariaLabel={t('dashboard.cashflowTitle')}
+                    height={120}
+                  />
+                ) : cashflowSeries.loading ? (
+                  <SkeletonBlock className="mt-3 h-[120px] w-full" />
+                ) : (
+                  <EmptyState
+                    size="sm"
+                    icon={ChartLine}
+                    title={t('state.empty')}
+                    hint={t('dashboard.emptyCashflowHint')}
+                    role="status"
+                  />
+                )}
+              </Card>
+            </StageItem>
+
+            <StageItem as="div" className="lg:col-span-2">
+              <Card>
+                <CardHeader title={t('dashboard.expenseByAccount')} subtitle={rangeLabel} />
+                {accountExpenses.length > 0 ? (
+                  <ul className="mt-3 space-y-1.5">
+                    {accountExpenses.map((item) => (
+                      <li key={item.account_id} className="flex items-center gap-2 text-caption">
+                        <span className="min-w-0 flex-1 truncate text-fg-secondary">{item.name}</span>
+                        <Amount value={-item.expense} size="xs" tone="negative" />
+                      </li>
                     ))}
+                  </ul>
+                ) : byAccount.loading ? (
+                  <SkeletonRows rows={4} className="mt-3" />
+                ) : (
+                  <EmptyState
+                    size="sm"
+                    icon={Wallet}
+                    title={t('state.empty')}
+                    hint={t('dashboard.emptyAccountHint')}
+                    role="status"
+                  />
+                )}
+              </Card>
+            </StageItem>
+
+            {/* 7. Spending character — the long read. It closes the page: the
+                blocks above answer the question, this one explains it. */}
+            <StageItem as="div" className="lg:col-span-3">
+              <Card>
+                <div className="flex flex-wrap items-start gap-4">
+                  <span className="grid size-10 place-items-center rounded-md bg-accent-soft text-accent-on-soft">
+                    <Sparkles className="size-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-headline font-semibold text-fg-primary">
+                      {t('dashboard.spendingCharacter')}
+                    </h2>
                   </div>
                 </div>
-              )}
-            </div>
-        </Card>
-      </div>
+
+                <div className="mt-4 space-y-5">
+                  {/* Metrics */}
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                    <div className="flex flex-col gap-1">
+                      <span className="text-overline uppercase text-fg-tertiary">{t('dashboard.topCategory')}</span>
+                      <span className="truncate text-label font-medium text-fg-primary">
+                        {spendingStats.topCategory ?? '—'}
+                      </span>
+                      <span className="text-caption text-fg-tertiary">
+                        {spendingStats.topShare === null ? '—' : `${spendingStats.topShare.toFixed(0)}%`}
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-overline uppercase text-fg-tertiary">{t('dashboard.avgPerDay')}</span>
+                      <AnimatedAmount value={spendingStats.avgPerDay} currency={baseCurrency} size="sm" />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-overline uppercase text-fg-tertiary">{t('dashboard.busiestDay')}</span>
+                      <span className="truncate text-label font-medium text-fg-primary">
+                        {spendingStats.busiestDay ?? '—'}
+                      </span>
+                      <AnimatedAmount
+                        value={spendingStats.busiestDayValue}
+                        currency={baseCurrency}
+                        size="sm"
+                        tone="negative"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-overline uppercase text-fg-tertiary">{t('dashboard.totalTransactions')}</span>
+                      {/* A count, not money: the same tween, without a currency */}
+                      <span className="num text-metric-sm tabular-nums text-fg-primary">
+                        <AnimatedNumber value={spendingStats.totalTransactions} format={(v) => String(Math.round(v))} />
+                        <span className="sr-only">{spendingStats.totalTransactions}</span>
+                      </span>
+                      <span className="text-caption text-fg-tertiary">
+                        {t('dashboard.avgTx')}: {spendingStats.avgTransaction > 0 ? spendingStats.avgTransaction.toFixed(2) : '—'} {baseCurrency}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Category breakdown */}
+                  {spendingStats.topCategories.length > 0 && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-caption font-medium text-fg-secondary">
+                          {t('dashboard.categoryBreakdown')}
+                        </span>
+                        <span className="text-caption text-fg-tertiary">
+                          {spendingStats.categoryCount} {t('dashboard.categories')}
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        {spendingStats.topCategories.map((cat, idx) => (
+                          <div key={cat.name} className="space-y-1">
+                            <div className="flex items-center gap-2 text-caption">
+                              <span className="min-w-0 flex-1 truncate text-fg-secondary">
+                                {cat.name}
+                              </span>
+                              <span className="shrink-0 text-fg-tertiary">
+                                {cat.transactions} {t('dashboard.tx')}
+                              </span>
+                              <span className="shrink-0 text-fg-tertiary">
+                                {cat.share.toFixed(0)}%
+                              </span>
+                              <Amount value={-cat.value} size="xs" tone="negative" />
+                            </div>
+                            {/* The bar grows once, on mount, from the same
+                                motion tokens as everything else. */}
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                              <motion.div
+                                className="h-full rounded-full"
+                                style={{ backgroundColor: `var(--chart-${(idx % 8) + 1})`, originX: 0 }}
+                                initial={{ scaleX: reduced ? 1 : 0 }}
+                                animate={{ scaleX: 1 }}
+                                transition={reduced ? { duration: 0 } : spring.soft}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </Card>
+            </StageItem>
+          </Stage>
+        </MotionBoundary>
+      </ScrollHost>
 
       <AccountDialog open={accountDialogOpen} onOpenChange={setAccountDialogOpen} account={null} />
-
     </AppShell>
   )
 }

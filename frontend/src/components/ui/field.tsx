@@ -4,8 +4,13 @@ import { cn } from '@/__shared__/utils/cn'
 const controlBase = [
   'w-full rounded-sm bg-surface-2 text-fg-primary placeholder:text-fg-tertiary',
   'border border-stroke-control transition-[border-color,box-shadow,background-color]',
+  /* The focus ring grows in rather than blinking on: the shadow spread animates
+     from 0 to the token ring over --dur-fast. It stays a box-shadow on the same
+     element (no extra node, no layout), and focus-visible is preserved exactly:
+     the ring appears for keyboard and pointer alike, as before. */
   'duration-fast ease-out hover:bg-surface-3/60',
-  'focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
+  'ring-0 focus-visible:outline-none focus-visible:border-accent',
+  'focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
   'disabled:cursor-not-allowed disabled:opacity-50',
   'aria-[invalid=true]:border-negative aria-[invalid=true]:ring-2 aria-[invalid=true]:ring-[var(--negative-soft)]',
 ].join(' ')

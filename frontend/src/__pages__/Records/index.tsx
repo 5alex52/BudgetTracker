@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDownUp, Filter, MoreHorizontal, Plus, Search, Trash2, Upload } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { ArrowDownUp, Filter, MoreHorizontal, Plus, Receipt, Search, Trash2, Upload } from 'lucide-react'
 import { useI18n, type TranslationKey } from '@/i18n'
 import { cn } from '@/__shared__/utils/cn'
 import type { RecordItem } from '@/__shared__/types/models'
@@ -25,9 +26,19 @@ import {
   FilterSelect,
 } from '@/components/ui/overlays'
 import { ExportMenu } from '@/components/data/ExportMenu'
+import { EmptyState, SkeletonRows } from '@/components/ui/empty-state'
 import { useToast } from '@/components/ui/toast'
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/dialogs'
 import { CategoryIcon } from '@/__shared__/utils/category-icon'
+import {
+  RowSpotlight,
+  rowLayoutTransition,
+  rowVariants,
+  useArrivalHighlight,
+  useLeavingList,
+  useRevealRow,
+} from '@/components/records/list-motion'
+import { useVariantState } from '@/__shared__/motion'
 
 /** Sort order: by time (newest first) — as in the reference. */
 type SortKey = 'timeDesc' | 'timeAsc' | 'amountDesc' | 'amountAsc'
@@ -107,16 +118,33 @@ export function RecordsPage() {
     setSelected([])
   }, [apiFilters, load])
 
+  /* Rows that were just deleted keep their place for the length of their exit
+     animation: the store replaces the whole array on "show more" and on a
+     refetch, so the deleted row would otherwise be gone before React could
+     animate it out. Order, filtering and pagination are untouched — the rows
+     are the same records, only the ones on their way out are kept visible. */
+  const rowKey = useCallback((item: RecordItem) => item.id, [])
+  const rows = useLeavingList(records, rowKey)
+  /** The record the dialog has just created: scrolled to and washed once. */
+  const arrived = useArrivalHighlight()
+  useRevealRow(arrived, !loading)
+  const { start: variantStart, animate: variantAnimate } = useVariantState()
+  const reduced = Boolean(useReducedMotion())
+
   /* Grouping by day: the server returns a sorted flat list */
   const grouped = useMemo(() => {
     const map = new Map<string, RecordItem[]>()
-    records.forEach((item) => {
-      const list = map.get(item.date) ?? []
-      list.push(item)
-      map.set(item.date, list)
+    const leaving = new Set<string>()
+    rows.forEach((row) => {
+      const list = map.get(row.item.date) ?? []
+      list.push(row.item)
+      map.set(row.item.date, list)
+      // A day whose last row is leaving stays on screen until the row is gone
+      if (row.leaving) leaving.add(row.item.id)
+      else leaving.delete(row.item.id)
     })
-    return [...map.entries()]
-  }, [records])
+    return { days: [...map.entries()], leaving }
+  }, [rows])
 
   /** Rate of each currency: currency units per 1 base unit. */
   const rateMap = useMemo(() => new Map(rates.map((rate) => [rate.code, rate.rate])), [rates])
@@ -306,9 +334,12 @@ export function RecordsPage() {
         </div>
 
         {loading && records.length === 0 && (
-          <p className="px-4 py-10 text-center text-label text-fg-tertiary" role="status">
-            {t('state.loading')}
-          </p>
+          <div className="min-h-[var(--card-min-h)] px-4 py-4">
+            <p className="sr-only" role="status">
+              {t('state.loading')}
+            </p>
+            <SkeletonRows rows={6} />
+          </div>
         )}
 
         {error && (
@@ -322,36 +353,74 @@ export function RecordsPage() {
           </div>
         )}
 
-        {!loading && !error && grouped.length === 0 && (
-          <p className="px-4 py-10 text-center text-label text-fg-tertiary">{t('common.none')}</p>
+        {!loading && !error && grouped.days.length === 0 && (
+          <EmptyState
+            icon={Receipt}
+            title={t('records.emptyTitle')}
+            hint={t('records.emptyHint')}
+            role="status"
+            action={
+              <Button size="sm" className="gap-1.5" onClick={onAddRecord}>
+                <Plus className="size-4" aria-hidden="true" />
+                {t('nav.addRecord')}
+              </Button>
+            }
+          />
         )}
 
-        {grouped.map(([date, items]) => {
+        {grouped.days.map(([date, items]) => {
           // mixed currencies of the day are converted to base — otherwise $10 would sum with 5 RUB as "10"
           const dayTotal = items.reduce((sum, item) => sum + item.amount / (rateMap.get(item.currency) ?? 1), 0)
           return (
             <section key={date} aria-label={formatDay(date, locale)}>
-              <div className="flex items-center justify-between gap-2 bg-surface-2/60 px-4 py-1.5">
+              {/* Sticky: the day stays readable while its rows scroll under it.
+                  The heading itself is what sticks — its text, its level and its
+                  place in the outline are untouched; only the layer moves. */}
+              <motion.div
+                data-day-header=""
+                initial={variantStart}
+                animate={variantAnimate}
+                variants={rowVariants}
+                className="sticky top-[var(--header-h,0px)] z-sticky flex items-center justify-between gap-2 bg-surface-2/60 px-4 py-1.5 [backdrop-filter:blur(6px)]"
+              >
                 <h2 className="text-caption font-medium text-fg-secondary">{formatDay(date, locale)}</h2>
                 <Amount value={dayTotal} currency={baseCurrency} size="xs" tone="neutral" className="text-fg-tertiary" />
-              </div>
+              </motion.div>
               <ul>
-                {items.map((item, index) => (
-                  <li key={item.id}>
-                    <RecordRow
-                      item={item}
-                      onEdit={() => onEditRecord?.(item)}
-                      onDelete={() => void removeOne(item.id)}
-                      checked={selected.includes(item.id)}
-                      onToggle={() =>
-                        setSelected((prev) =>
-                          prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id],
-                        )
+                <AnimatePresence initial={false}>
+                  {items.map((item) => (
+                    <motion.li
+                      key={item.id}
+                      layout="position"
+                      data-row-id={item.id}
+                      variants={rowVariants}
+                      initial={variantStart === '@reduced' ? undefined : 'enter'}
+                      animate={variantAnimate === '@reduced' ? undefined : 'center'}
+                      exit="exit"
+                      transition={{ layout: rowLayoutTransition }}
+                      // row spacing that keeps a revealed row clear of the bars
+                      className="scroll-mt-28"
+                      style={
+                        items.indexOf(item) === 0 ? undefined : { borderTop: '1px solid var(--border-subtle)' }
                       }
-                      isFirst={index === 0}
-                    />
-                  </li>
-                ))}
+                    >
+                      <RecordRow
+                        item={item}
+                        onEdit={() => onEditRecord?.(item)}
+                        onDelete={() => void removeOne(item.id)}
+                        checked={selected.includes(item.id)}
+                        onToggle={() =>
+                          setSelected((prev) =>
+                            prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id],
+                          )
+                        }
+                        isFirst
+                        spotlight={arrived === item.id}
+                        reduced={reduced}
+                      />
+                    </motion.li>
+                  ))}
+                </AnimatePresence>
               </ul>
             </section>
           )
@@ -383,13 +452,19 @@ function RecordRow({
   onEdit,
   onDelete,
   isFirst,
+  spotlight = false,
+  reduced = false,
 }: {
   item: RecordItem
   checked: boolean
   onToggle: () => void
   onEdit?: () => void
   onDelete?: () => void
+  /** Kept for the caller's markup; the separators now sit on the list item */
   isFirst: boolean
+  /** The row has just been created — wash it once (see RowSpotlight) */
+  spotlight?: boolean
+  reduced?: boolean
 }) {
   const { t } = useI18n()
   const { isDark } = useTheme()
@@ -397,10 +472,13 @@ function RecordRow({
   return (
     <div
       className={cn(
-        'group flex items-center gap-2.5 px-3 py-2.5 transition-colors duration-fast hover:bg-surface-2/70 sm:gap-3 sm:px-4',
+        'group relative isolate flex items-center gap-2.5 px-3 py-2.5 transition-colors duration-fast hover:bg-surface-2/70 sm:gap-3 sm:px-4',
         !isFirst && 'border-t border-stroke-subtle',
       )}
     >
+      {/* Behind the row content, above its background: a creation wash that fades
+          back to the surface. It sets no text colour, so contrast is unchanged. */}
+      <RowSpotlight active={spotlight} reduced={reduced} />
       <span className="hidden sm:block">
         <Checkbox checked={checked} onCheckedChange={onToggle} aria-label={item.category} />
       </span>

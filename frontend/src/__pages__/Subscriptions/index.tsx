@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Pencil, Plus, Repeat, Trash2, Upload, X } from 'lucide-react'
 import { ApiError, serviceSubsApi } from '@/api'
 import type { ServiceSubCreatePayload, ServiceSubDto, ServiceSubFrequency, ServiceSubUpdatePayload } from '@/api/types'
 import { useApiQuery } from '@/hooks/useApi'
 import { useI18n, type TranslationKey } from '@/i18n'
+import { cn } from '@/__shared__/utils/cn'
 import { useFinanceStore } from '@/store/finance'
 import { ServiceIcon, SERVICE_ICONS } from '@/components/icons/service-icons'
 import { AppShell } from '@/components/layout/AppShell'
@@ -11,11 +13,15 @@ import { Amount } from '@/components/data/Amount'
 import { ValueBarChart } from '@/components/charts/charts'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
+import { EmptyState, SkeletonRows } from '@/components/ui/empty-state'
 import { Dialog, DialogContent } from '@/components/ui/dialogs'
 import { Field, Input } from '@/components/ui/field'
+import { DatePicker } from '@/components/ui/date-picker'
 import { FilterSelect } from '@/components/ui/overlays'
 import { Switch } from '@/components/ui/toggles'
 import { useToast } from '@/components/ui/toast'
+import { Pressable } from '@/components/motion'
+import { rowVariants } from '@/components/records/list-motion'
 
 const MAX_ICON_BYTES = 48 * 1024
 
@@ -239,10 +245,10 @@ function SubDialog({
               />
             </Field>
             <Field label={t('subs.start')}>
-              <Input
-                type="date"
+              <DatePicker
                 value={draft.date}
-                onChange={(event) => setDraft((prev) => ({ ...prev, date: event.target.value }))}
+                onChange={(date) => setDraft((prev) => ({ ...prev, date }))}
+                ariaLabel={t('subs.start')}
               />
             </Field>
           </div>
@@ -381,26 +387,53 @@ export function SubscriptionsPage() {
 
         {/* My subscriptions */}
         {list.error ? (
-          <Card className="flex flex-col items-center gap-2 p-6 text-center">
+          <Card className="flex flex-col items-center gap-2 text-center">
             <p className="text-label text-fg-secondary">{t('state.error')}</p>
             <Button variant="subtle" size="sm" onClick={refresh}>
               {t('state.retry')}
             </Button>
           </Card>
         ) : list.loading && !list.data ? (
-          <p className="text-label text-fg-tertiary">{t('state.loading')}</p>
+          <Card className="content-card--reserved">
+            <p className="sr-only" role="status">
+              {t('state.loading')}
+            </p>
+            <SkeletonRows rows={3} />
+          </Card>
         ) : items.length === 0 ? (
-          <Card className="flex flex-col items-center gap-3 p-8 text-center">
-            <p className="text-label text-fg-secondary">{t('subs.empty')}</p>
-            <Button size="sm" className="gap-1.5" onClick={openCreate}>
-              <Plus className="size-4" aria-hidden="true" />
-              {t('subs.add')}
-            </Button>
+          <Card className="content-card--reserved">
+            <EmptyState
+              icon={Repeat}
+              title={t('subs.emptyTitle')}
+              hint={t('subs.emptyHint')}
+              role="status"
+              action={
+                <Button size="sm" className="gap-1.5" onClick={openCreate}>
+                  <Plus className="size-4" aria-hidden="true" />
+                  {t('subs.add')}
+                </Button>
+              }
+            />
           </Card>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <AnimatePresence initial={false}>
             {items.map((sub) => (
-              <Card key={sub.id} className="min-w-0 p-4">
+              <motion.div
+                key={sub.id}
+                layout="position"
+                variants={rowVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                className="min-w-0"
+              >
+              {/* The card body is a Pressable: it answers a touch with the house
+                  press spring, and the card material strengthens while the cursor
+                  is over it (CSS :hover, so a touch screen never keeps it). The
+                  edit/delete buttons sit outside the press surface, so a press on
+                  them is never also a press on the card. */}
+              <div className="content-card material-card min-w-0 p-4 transition-colors duration-fast">
                 <div className="flex items-start gap-3">
                   <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md bg-surface-2 text-fg-secondary">
                     {sub.icon ? <ServiceIcon name={sub.icon} size={24} /> : sub.name[0].toUpperCase()}
@@ -430,6 +463,17 @@ export function SubscriptionsPage() {
                     </Button>
                   </div>
                 </div>
+              <Pressable
+                type="button"
+                pressScale={0.98}
+                aria-label={sub.name}
+                tabIndex={-1}
+                onClick={() => openEdit(sub)}
+                className={cn(
+                  'block w-full text-left',
+                  'focus-visible:outline-none focus-visible:outline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
+                )}
+              >
                 <div className="mt-3 flex items-baseline justify-between gap-2">
                   <Amount value={sub.price} currency={sub.currency_id} size="md" tone="neutral" />
                   {list.data && sub.currency_id !== list.data.base_currency && (
@@ -438,6 +482,8 @@ export function SubscriptionsPage() {
                     </span>
                   )}
                 </div>
+              </Pressable>
+
                 {sub.account_id !== null ? (
                   <div className="mt-3 flex items-center justify-between gap-3 rounded-md border border-stroke-subtle bg-surface-2/60 px-3 py-2">
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -495,8 +541,10 @@ export function SubscriptionsPage() {
                     ))}
                   </div>
                 )}
-              </Card>
+              </div>
+              </motion.div>
             ))}
+            </AnimatePresence>
           </div>
         )}
       </div>
