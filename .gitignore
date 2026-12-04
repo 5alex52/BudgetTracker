@@ -1,3 +1,6 @@
+# agent team workspaces (local session state, never part of the product)
+.agent-teams/
+
 # local environment variables
 .env
 .env.local

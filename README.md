@@ -14,7 +14,7 @@
 
 **Track expenses, manage multi-currency accounts, and get insights into your spending habits with advanced analytics.**
 
-[Features](#-features) • [Quick Start](#-quick-start) • [Documentation](#-documentation) • [Deployment](#%EF%B8%8F-development) • [License](#-license)
+[Features](#-features) • [Interface](#-interface) • [Quick Start](#-quick-start) • [Documentation](#-documentation) • [Deployment](#%EF%B8%8F-development) • [License](#-license)
 
 </div>
 
@@ -40,11 +40,18 @@
 - **Transfers between accounts** with real-time balance updates
 - **Records management**: bulk operations, CSV import, export to CSV / TSV / JSON / XLS / PDF
 - **Advanced analytics** with period comparison, trends, category breakdowns, and category × month matrix
+- **Account-scoped analytics**: every report can be narrowed to chosen accounts — including accounts hidden from statistics — and the balance chart splits into one curve per account
 - **Subscriptions** with charge reminders (see below)
 - **Session management**: view active devices and sign out remotely
 - **Admin panel** for user management
 - Budget limits per category
 - Fully free to use: every feature is available to everyone — no paid tiers or limits
+
+### Interface
+- **Liquid-glass design system**: one token file drives palette, surfaces, glass, radii and motion for CSS and JS alike; light / dark / system themes
+- **Custom SVG charts** — line, bar, stacked area, waterfall, donut and calendar heatmap built on `d3-scale` / `d3-shape`; no charting library in the bundle
+- **Accessible controls**: Radix dialogs, menus and popovers, calendar date pickers instead of the browser's native date widget, visible focus rings and keyboard paths
+- **Motion with a reduced-motion path**: staggered page entrances, count-up amounts and press feedback that shorten or settle when the OS asks for less motion
 
 ### Crypto
 - **Crypto accounts alongside regular ones** — unified balance and analytics in your base currency
@@ -65,7 +72,7 @@
 
 ### Security & Privacy
 - JWT authentication in httpOnly cookies (no localStorage)
-- GitHub OAuth and email/password sign-in with email verification
+- Email/password sign-in with email verification
 - Bcrypt password hashing (work factor 12)
 - Row-level isolation: all queries filtered by `user_id`
 - CORS restricted to configured origins
@@ -130,6 +137,7 @@ docker compose exec backend python -m scripts.seed_admin
 | [AGENTS.md](./AGENTS.md) | Architecture guide for AI agents and developers |
 | [API Reference](http://localhost:8000/docs) | Interactive Swagger UI (after starting the stack) |
 | [Deployment Guide](./docs/DEPLOYMENT.md) | Production deployment with Ansible |
+| [Design Specification](./docs/design/SPEC.md) | Visual language: palette, glass material, typography, motion |
 | [CI/CD Pipeline](./.github/workflows/ci.yml) | Automated testing and deployment |
 | [Contributing](./CONTRIBUTING.md) | Development workflow and code style |
 
@@ -139,7 +147,8 @@ docker compose exec backend python -m scripts.seed_admin
 ┌─────────────────────────────────────────────────────────┐
 │  Frontend (React + TypeScript + Vite)                   │
 │  ├── Zustand state management                           │
-│  ├── Glassmorphism UI with dark/light themes            │
+│  ├── Liquid-glass design system, light/dark themes      │
+│  ├── Custom SVG charts and motion primitives            │
 │  └── i18n (Russian/English)                             │
 └────────────────────┬────────────────────────────────────┘
                      │ REST API (JSON)
@@ -185,6 +194,20 @@ docker compose exec backend alembic revision --autogenerate -m "description"
 
 # Rollback one migration
 docker compose exec backend alembic downgrade -1
+```
+
+### Frontend outside Docker
+
+```bash
+cd frontend
+npm install
+npm run dev            # Vite proxies /api to http://localhost:8000
+```
+
+Quality gates before a commit:
+
+```bash
+cd frontend && npx tsc --noEmit && npx eslint src --max-warnings=0 && npm run build
 ```
 
 ### Code style
@@ -234,7 +257,6 @@ See [.env.example](./.env.example) for all available options.
 **Optional integrations:**
 - `TELEGRAM_BOT_TOKEN` — Telegram reminders and Mini App login (create a bot via [@BotFather](https://t.me/BotFather))
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` — Web Push (generate with `npx web-push generate-vapid-keys`)
-- `OAUTH_GITHUB_CLIENT_ID` / `OAUTH_GITHUB_CLIENT_SECRET` — GitHub sign-in
 
 **Telegram Mini App setup:** deploy the app to a public HTTPS URL, set the bot's Menu Button / Web App URL to that address in @BotFather, and link Telegram in the app's Settings. Auto-login works for linked accounts; everyone else gets the normal login form inside Telegram.
 
@@ -278,13 +300,21 @@ curl "http://localhost:8000/api/analytics/summary?start_date=2026-01-01&end_date
 # Get category breakdown
 curl "http://localhost:8000/api/analytics/by-category?start_date=2026-01-01&end_date=2026-01-31" \
   -H "Cookie: access_token=..."
+
+# Restrict every report to two accounts (a hidden account still counts when named explicitly)
+curl "http://localhost:8000/api/analytics/summary?start_date=2026-01-01&end_date=2026-01-31&account_ids=1&account_ids=4" \
+  -H "Cookie: access_token=..."
+
+# Balance chart split into one curve per account
+curl "http://localhost:8000/api/analytics/timeseries?metric=balance&split_by_account=true" \
+  -H "Cookie: access_token=..."
 ```
 
 ## 🤖 AI Agent Support
 
 This repository includes documentation for AI coding agents:
 
-- **AGENTS.md** — Architecture, conventions, and development workflow
+- **AGENTS.md** — Architecture, conventions, design system and development workflow
 
 AI agents can understand the codebase structure, run tests, create migrations, and implement new features following the established patterns.
 

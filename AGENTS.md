@@ -2,7 +2,10 @@
 
 ## Project Overview
 
-**BudgetTracker** is a free, source-available personal finance management system (Apache 2.0 + Commons Clause) with multi-currency support and advanced analytics. Built with a modern stack: FastAPI backend, React frontend, PostgreSQL, and Redis.
+**BudgetTracker** is a free, source-available personal finance management system (Apache 2.0 + Commons Clause)
+with multi-currency support and advanced analytics. Built with a modern stack: FastAPI backend, React frontend,
+PostgreSQL and Redis. The interface is a custom "liquid glass" design system — tokens, components, charts and
+motion are all in the repository, no component library for the visual layer.
 
 ## Architecture
 
@@ -38,75 +41,141 @@ Each domain module follows a consistent layered pattern:
 
 ### Domain Modules
 
-1. **`src/users/`** — Authentication, user management, email verification
-2. **`src/finance/`** — Core financial operations (accounts, categories, transactions)
-3. **`src/analytics/`** — Reporting and analytics (read-only, aggregates data)
-4. **`src/notifications/`** — Email/SMS notifications (extensible)
+1. **`src/users/`** — authentication (email/password, JWT in httpOnly cookies), email verification, sessions, Telegram link, Web Push subscriptions
+2. **`src/finance/`** — accounts, categories, transactions, tags, templates, auto-rules, currency rates
+3. **`src/analytics/`** — read-only reporting: summary, timeseries, category shares, account activity, category × month matrix
+4. **`src/crypto/`** — crypto accounts, on-chain sync of watched addresses, CoinGecko prices
+5. **`src/admin/`** — superuser endpoints
+6. **`src/notifications/`** — email / push / Telegram delivery
+
+Shared infrastructure lives next to the domains: `src/cache.py` (Redis), `src/viewset.py` (base viewset),
+`src/permissions.py`, `src/exceptions.py`, `src/celery.py` (background workers, started with the `workers` profile).
 
 ### Key Design Decisions
 
-- **Isolation by ownership**: All financial data filtered by `user_id` — cross-user access returns 404
-- **Base currency normalization**: All analytics calculated in user's base currency with personal exchange rates
-- **Cache strategy**: Redis caching with scope-based invalidation (analytics, categories)
-- **Fully free**: no paid tiers or limits, all features available to every user
-- **JWT in httpOnly cookies**: No localStorage tokens, automatic session restoration
+- **Isolation by ownership**: all financial data filtered by `user_id` — cross-user access returns 404
+- **Base currency normalization**: all analytics calculated in the user's base currency with personal exchange rates
+- **Cache strategy**: analytics aggregates cached for 60 s; category tree cached for 600 s with scope invalidation on writes
+- **Fully free**: no paid tiers or limits, every feature is available to every user
+- **JWT in httpOnly cookies**: no localStorage tokens; access token lives 15 minutes, refresh token 30 days
+- **Account scope in analytics**: every analytics endpoint accepts `account_ids`; an empty list keeps the default
+  statistics scope (all accounts except those excluded from statistics), a non-empty list asks for exactly those
+  accounts — and an explicitly named account counts even if it is excluded from statistics
 
-## Frontend Structure
+## Frontend
+
+### Structure
 
 ```
 frontend/src/
-├── app/              # Entry point, routing, session gate
-├── api/              # API client, DTOs, mappers
-├── store/            # Zustand stores (auth, finance)
-├── __pages__/        # Page components
-├── components/       # Reusable UI components
-└── __shared__/       # Shared types, utilities
+├── app/              # Bootstrap, router, session gate (AppRoot, main, SessionGate)
+├── api/              # Typed API client: one module per domain + DTO mappers
+├── store/            # Zustand stores (auth, finance, records)
+├── hooks/            # useApiQuery, useTheme
+├── __pages__/        # Route screens (Dashboard, Accounts, Records, Analytics, …)
+├── __entities__/     # Account / Category / Transaction domain UI
+├── __widgets__/      # Composed widgets (layout)
+├── components/
+│   ├── glass/        # GlassSurface, GlassBackdrop — the material itself
+│   ├── charts/       # Custom SVG charts on d3-scale / d3-shape
+│   ├── motion/       # Motion primitives (Stage, FadeIn, AnimatedNumber, Pressable…)
+│   ├── layout/       # AppShell, TopBar, TabBar, SideRail, MoreSheet, Switchers
+│   ├── data/         # Amount, PeriodPicker, AccountCard, …
+│   ├── filters/      # FilterPanel
+│   ├── records/      # Record dialogs, list motion
+│   ├── settings/     # Settings layout
+│   └── ui/           # Button, Card, dialogs, overlays, toast, toggles, field, DatePicker, empty-state
+├── __shared__/       # Types, constants, utilities, motion tokens
+├── styles/           # theme.css (tokens), globals.css, fonts
+└── i18n/             # Russian / English locales
 ```
 
-### State Management
+### Design system — "Liquid Glass"
 
-- **Auth store**: Session state, JWT in httpOnly cookies
-- **Finance store**: Accounts, categories, transactions (cached, invalidated on mutations)
-- **Query hooks**: `useApiQuery` for reactive data fetching
+**One source of truth: `frontend/src/styles/theme.css`.** Palette, surfaces, text, accent, semantic amounts,
+glass, typography, radii/spacing and motion are CSS variables. `tailwind.config.js` maps those variables to
+utilities; components read the tokens and never hardcode a colour, shadow, radius or duration of their own.
+
+- **Themes**: light / dark / system through `useTheme`; the dark theme is the `.dark` class on `<html>`.
+  `?theme=light|dark|system` in the URL overrides the stored preference — that is the QA/screenshot path.
+- **Glass material**: `glassClass()` and `GlassSurface` in `components/glass/`; the refraction SVG filters are
+  rendered once by `<GlassFilters />` in `app/AppRoot.tsx`. Do not restyle glass ad hoc — animate *inside* a
+  glass surface instead.
+- **Motion**: CSS tokens live in the motion block of `theme.css`; the JS mirror is
+  `__shared__/motion/tokens.ts` (durations, easings, springs, reduced-motion table). Components animate through
+  the primitives in `components/motion/` — `Stage`/`StageItem` (cascade), `FadeIn`/`PageEnter`,
+  `AnimatedNumber`, `Pressable`, `LoadingDots`/`Shimmer`, `useStep` (sheet drag), `ScrollHost`.
+  `<MotionConfig reducedMotion="user">` in `AppRoot` is the global safety net; every new animation still needs
+  its own reduced-motion path. Animate transform and opacity only, and never invent a duration or curve.
+- **Charts**: `components/charts/charts.tsx` — `LineChart`, `BarChart`, `ValueBarChart`,
+  `StackedAreaChart`, `StackedBalanceChart`, `WaterfallChart`, `DeltaBarChart`, `DonutChart`,
+  `CalendarHeatmap`. They are hand-built SVG on `d3-scale` / `d3-shape`; there is no charting library in the
+  bundle, so a new chart is a memoized component in that file that reuses the shared padding, scale and tooltip
+  helpers. The tooltip measures itself and clamps to the chart frame; hover targets the whole scrollable row.
+- **Forms and dates**: use `components/ui/date-picker.tsx` (`react-day-picker` + the shared `.rdp-glass`
+  calendar) for a single date and `components/data/PeriodPicker` for ranges. Never use
+  `<input type="date">` — the native widget is inconsistent across browsers and platforms.
+
+### State and data flow
+
+- **Stores (Zustand)**: `auth` (session, current user), `finance` (accounts, categories, currencies),
+  `records` (transaction list, filters, mutations).
+- **Reads** go through `useApiQuery` (`hooks/useApi.ts`); data shared between pages lives in a store.
+- **Records**: `records.create` posts, reloads accounts, reloads the list (the server owns the order) and then
+  calls `announceArrival(id)` so the list can highlight and scroll to the new row — see
+  `components/records/list-motion.tsx`.
+- **Analytics page state lives in the URL** (`__pages__/Analytics/url-state.ts`): tab, period and chosen
+  accounts are parsed from and written to search params, so a report can be bookmarked or pasted to someone
+  else. The page keeps no filter state of its own. `AccountFilter.tsx` is the account selector.
+
+### Routing
+
+`app/main.tsx` declares the routes: `/login`, `/register`, `/verify-email`, `/` (dashboard),
+`/accounts`, `/accounts/:accountId`, `/records`, `/analytics`, `/subscriptions`, `/auto-rules`,
+`/crypto`, `/settings/*`, `/admin`. Guarded routes go through `SessionGate`; `/admin` additionally
+requires a superuser.
 
 ## Features
 
-- Unlimited accounts
-- Multi-currency support with personal rates
+- Unlimited accounts and multi-currency support with personal rates
+- Accounts can be excluded from statistics; an analytics request that names them explicitly still counts them
 - Extended analytics:
   - Period comparison with trends
-  - Category breakdowns (income/expense)
-  - Account activity insights
+  - Category breakdowns (income / expense), account activity, category × month matrix
+  - Per-account balance curves (`split_by_account`)
   - Data export capabilities
 
 ## API Endpoints
 
 ### Authentication
-- `POST /api/auth/register` — Create account (sends verification email)
-- `POST /api/auth/login` — Authenticate (returns JWT)
-- `POST /api/auth/verify-email` — Confirm email with auto-login
-- `POST /api/auth/logout` — Invalidate session
+- `POST /api/auth/register` — create an account (sends a verification email)
+- `POST /api/auth/login` — authenticate (sets the JWT cookies)
+- `POST /api/auth/verify-email` — confirm the email with auto-login
+- `POST /api/auth/logout` — invalidate the session
+- Telegram Mini App: `POST /api/auth/telegram` — sign in with signed `initData`
 
 ### Finance
-- `GET/POST /api/finance/accounts` — Account CRUD
-- `GET/POST /api/finance/categories` — Category tree with caching
-- `GET/POST /api/finance/transactions` — Transaction management
-- `GET /api/finance/currencies` — Currency catalog
-- `PUT/DELETE /api/finance/currencies/{code}/rate` — Personal rates
+- `GET/POST /api/finance/accounts` — account CRUD
+- `GET/POST /api/finance/categories` — category tree (cached)
+- `GET/POST /api/finance/transactions` — transaction management
+- `GET /api/finance/currencies` — currency catalog
+- `PUT/DELETE /api/finance/currencies/{code}/rate` — personal rates
 
 ### Analytics
-- `GET /api/analytics/summary` — Period totals with comparison
-- `GET /api/analytics/timeseries` — Balance/cashflow series
-- `GET /api/analytics/by-category` — Category breakdowns
-- `GET /api/analytics/by-account` — Account activity
-- `GET /api/analytics/matrix` — Category × month report
+All endpoints accept `start_date`, `end_date` and `account_ids` (repeated query parameter).
+
+- `GET /api/analytics/summary` — period totals with comparison (`compare=true`)
+- `GET /api/analytics/timeseries` — balance or cash-flow series (`metric`, `group_by`, `split_by_account`)
+- `GET /api/analytics/by-category` — category shares (`rollup`)
+- `GET /api/analytics/by-account` — account turnover
+- `GET /api/analytics/matrix` — category × month report
 
 ## Development Workflow
 
-### Running Locally
+### Running locally
 
 ```bash
-# Start all services
+# Start all services (postgres, redis, backend, frontend)
 docker compose up --build
 
 # Access points
@@ -115,69 +184,74 @@ docker compose up --build
 # Swagger docs: http://localhost:8000/docs
 ```
 
+### Frontend outside Docker
+
+```bash
+cd frontend
+npm install
+npm run dev            # Vite proxies /api to http://localhost:8000
+```
+
+### Quality gates
+
+```bash
+# Frontend: types, lint, production build
+cd frontend && npx tsc --noEmit && npx eslint src --max-warnings=0 && npm run build
+
+# Backend tests (inside the container)
+docker compose exec backend python -m pytest tests -q
+```
+
 ### Database Migrations
 
 ```bash
-# Apply migrations
 docker compose exec backend alembic upgrade head
-
-# Create new migration
 docker compose exec backend alembic revision --autogenerate -m "description"
-
-# Rollback one migration
 docker compose exec backend alembic downgrade -1
 ```
 
 ### Testing
 
 ```bash
-# Run all tests
 docker compose exec backend python -m pytest tests -q
-
-# Run specific module
 docker compose exec backend python -m pytest tests/finance -q
-
-# Run with coverage
 docker compose exec backend python -m pytest --cov=src tests
 ```
 
 ### Demo Data
 
 ```bash
-# Seed demo user with 6 accounts, 25 categories, 387 transactions
 docker compose exec backend python -m scripts.seed_demo
-
-# Reset and reseed
 docker compose exec backend python -m scripts.seed_demo --reset
 ```
 
-Default credentials printed by script or check `frontend/src/__shared__/constants/demo.ts`.
+Default credentials are printed by the script or live in `frontend/src/__shared__/constants/demo.ts`.
 
 ## Key Implementation Details
 
 ### Currency Conversion
 
 All monetary calculations use the formula:
+
 ```python
 amount_base = amount * rate_to_base / base_rate
 ```
 
 Where:
 - `rate_to_base` — personal rate if set, otherwise catalog rate
-- `base_rate` — rate of user's base currency (e.g., BYN/USD)
+- `base_rate` — rate of the user's base currency (e.g. BYN/USD)
 
-### Category Caching
+### Caching
 
-Categories cached in Redis with TTL 3600s. Invalidation on:
-- Create/update/delete category
-- Import/seed operations
-
-Cache key pattern: `categories:{user_id}:{type}:{scope}`
+- **Categories**: Redis, TTL 600 s, invalidated on every category or record change. Key pattern
+  `bt:categories:{user_id}:…`.
+- **Analytics**: summary, timeseries and category shares are cached for 60 s — charts must not hit the database
+  on every render. Writes drop the affected scope.
 
 ### Transaction Exclusion Logic
 
-Transfers excluded from:
-- Income/expense totals
+Transfers are excluded from:
+- Income / expense totals
 - Category breakdowns
 - Transaction counts
 
@@ -185,16 +259,23 @@ But included in:
 - Balance calculations
 - Balance series
 
+### Account Scope in Analytics
+
+`AnalyticsService._selected_account_ids` resolves the scope once per request:
+
+- `account_ids` empty → the default statistics scope (accounts not excluded from statistics)
+- `account_ids` non-empty → exactly those accounts; an account excluded from statistics is still counted
+  because the user named it explicitly (a saved link to an "invisible" account must keep working)
+- Transfers stay excluded from income / expense totals regardless of scope
+
 ## Deployment
 
 ### Production Build
 
 ```bash
-# Set environment variables
 cp .env.example .env
-# Edit: SECRET_KEY, POSTGRES_PASSWORD, ENVIRONMENT=PROD
+# Edit: DOMAIN, SECRET_KEY, POSTGRES_PASSWORD, ENVIRONMENT=PROD
 
-# Build and deploy
 docker compose -f docker-compose.prod.yml up --build -d
 ```
 
@@ -202,9 +283,9 @@ docker compose -f docker-compose.prod.yml up --build -d
 
 Critical for production:
 - `SECRET_KEY` — JWT signing (minimum 32 chars)
-- `POSTGRES_PASSWORD` — Database password
-- `ENVIRONMENT` — Set to `PROD`
-- `CORS_ORIGINS` — Allowed frontend origins
+- `POSTGRES_PASSWORD` — database password
+- `ENVIRONMENT` — set to `PROD`
+- `CORS_ORIGINS` — allowed frontend origins
 
 ## Troubleshooting
 
@@ -213,41 +294,42 @@ Critical for production:
 | Port conflicts | Override in `.env`: `BACKEND_HOST_PORT`, `FRONTEND_HOST_PORT` |
 | Stale database | `docker compose down -v` (WARNING: deletes all data) |
 | Migration errors | `docker compose exec backend alembic current` to check state |
-| Frontend API errors | Check `VITE_API_PROXY_TARGET` and backend health |
-| Cache issues | Redis restart or scope invalidation via API |
+| Frontend API errors | Check `VITE_API_PROXY_TARGET` and backend health (`/health`) |
+| Cache issues | Redis restart or scope invalidation via the API |
+| Theme looks wrong in QA | Add `?theme=light` / `?theme=dark` to the URL |
 
 ## Contributing
 
 ### Adding a New Domain Module
 
-1. Create directory: `backend/src/{module}/`
-2. Implement layers: `models.py`, `schemas.py`, `dao.py`, `service.py`, `viewsets.py`, `router.py`
-3. Register router in `backend/src/main.py`
+1. Create `backend/src/{module}/`
+2. Implement the layers: `models.py`, `schemas.py`, `dao.py`, `service.py`, `viewsets.py`, `router.py`
+3. Register the router in `backend/src/main.py`
 4. Add permissions in `permissions.py`
 5. Write tests in `backend/tests/{module}/`
-6. Add API client in `frontend/src/api/{module}.ts`
-7. Add store if needed: `frontend/src/store/{module}.ts`
+6. Add an API client in `frontend/src/api/{module}.ts`
+7. Add a store if the data is shared between pages
 
 ### Code Style
 
-- **Backend**: Black formatter, mypy type checking, pytest for tests
-- **Frontend**: ESLint, Prettier, TypeScript strict mode
-- **Commits**: Conventional commits (`feat:`, `fix:`, `docs:`)
+- **Backend**: Black formatter (line length 120), mypy, pytest
+- **Frontend**: ESLint, Prettier, TypeScript strict mode; tokens from `theme.css`, never literal colours or timings
+- **Commits**: Conventional commits (`feat:`, `fix:`, `docs:`, `refactor:`)
 
 ## Performance Considerations
 
-- **Analytics queries**: Aggregated at database level, cached in Redis
-- **Category tree**: Cached with scope invalidation, not re-fetched on every page
-- **Transaction list**: Paginated (default 50 items), server-side filtering
-- **Balance calculations**: Computed once per period, not per transaction
+- **Analytics queries**: aggregated at the database level, short-lived Redis cache
+- **Category tree**: cached with scope invalidation, not re-fetched on every page
+- **Transaction list**: paginated (default 50), server-side filtering
+- **Charts**: SVG components memoized; the tooltip is the only per-frame work during hover
 
 ## Security
 
-- **JWT**: httpOnly cookies, short expiration (15min access, 7d refresh)
-- **Passwords**: Bcrypt hashing with work factor 12
-- **Ownership**: All queries filtered by `user_id`, cross-user access returns 404
-- **CORS**: Restricted to configured origins
-- **Rate limiting**: Not implemented yet (TODO)
+- **JWT**: httpOnly cookies, 15-minute access token, 30-day refresh token
+- **Passwords**: bcrypt, work factor 12
+- **Ownership**: all queries filtered by `user_id`; cross-user access returns 404
+- **CORS**: restricted to configured origins
+- **Rate limiting**: not implemented yet (TODO)
 
 ## Future Enhancements
 
