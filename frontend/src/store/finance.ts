@@ -291,6 +291,7 @@ function flattenCategories(nodes: Awaited<ReturnType<typeof categoriesApi.getCat
         color: node.color || '#7d8a86',
         type: node.type,
         parentId: node.parent_id,
+        hidden: node.is_hidden,
         transactionsCount: node.transactions_count,
       })
       if (node.children?.length) walk(node.children)

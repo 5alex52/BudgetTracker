@@ -149,6 +149,8 @@ export interface CategoryDto {
   parent_id: number | null
   icon: string | null
   color: string | null
+  /** Hidden from the pickers: kept in reports and old records */
+  is_hidden: boolean
   created_at: string
   updated_at: string | null
 }
@@ -159,6 +161,7 @@ export interface CategoryCreate {
   parent_id?: number | null
   icon?: string | null
   color?: string | null
+  is_hidden?: boolean
 }
 
 export type CategoryUpdate = Partial<CategoryCreate>
@@ -170,6 +173,8 @@ export interface CategoryNodeDto {
   parent_id: number | null
   icon: string | null
   color: string | null
+  /** Hidden from the pickers: kept in reports and old records */
+  is_hidden: boolean
   transactions_count: number
   children: CategoryNodeDto[]
 }

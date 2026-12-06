@@ -403,6 +403,10 @@ export const en: Translations = {
   'settings.categories.characterOptional': 'Optional',
   'settings.categories.characterIncome': 'Income',
   'settings.categories.hide': 'Hide',
+  'settings.categories.hidden': 'Hide when creating a record',
+  'settings.categories.hiddenHint':
+    'The category stays in reports and old records but is not offered in the record form and templates.',
+  'settings.categories.hiddenBadge': 'Hidden from picker',
   'settings.categories.saved': 'Category saved',
   'settings.categories.empty': 'No categories yet',
   'settings.tags.add': 'Add tag',

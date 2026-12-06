@@ -132,3 +132,53 @@ async def test_categories_are_isolated_between_users(expense_category, other_use
         await CategoryService.get_by_user(expense_category.id, other_user.id, session_maker=session_maker)
 
     assert error.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_created_category_is_visible_by_default(user, session_maker):
+    category = await CategoryService.create_for_user(
+        schema=CategoryCreate(name="Unused", type=CategoryType.EXPENSE),
+        user_id=user.id,
+        session_maker=session_maker,
+    )
+
+    assert category.is_hidden is False
+
+
+@pytest.mark.asyncio
+async def test_update_category_hides_it(user, expense_category, session_maker):
+    await CategoryService.update_for_user(
+        category_id=expense_category.id,
+        schema=CategoryUpdate(is_hidden=True),
+        user_id=user.id,
+        session_maker=session_maker,
+    )
+
+    fetched = await CategoryService.get_by_user(expense_category.id, user.id, session_maker=session_maker)
+
+    assert fetched.is_hidden is True
+
+
+@pytest.mark.asyncio
+async def test_tree_reports_hidden_subcategory(user, expense_category, session_maker):
+    child = await CategoryService.create_for_user(
+        schema=CategoryCreate(name="Lottery", type=CategoryType.EXPENSE, parent_id=expense_category.id),
+        user_id=user.id,
+        session_maker=session_maker,
+    )
+    await CategoryService.update_for_user(
+        category_id=child.id,
+        schema=CategoryUpdate(is_hidden=True),
+        user_id=user.id,
+        session_maker=session_maker,
+    )
+
+    tree = await CategoryService.get_tree(user.id, session_maker=session_maker)
+    parent = next(node for node in tree if node.id == expense_category.id)
+    hidden_child = next(node for node in parent.children if node.id == child.id)
+
+    # The flag lives on the category itself: a hidden parent does not store anything
+    # for its children, the client decides how hiding propagates.
+    assert parent.is_hidden is False
+    assert hidden_child.parent_id == expense_category.id
+    assert hidden_child.is_hidden is True

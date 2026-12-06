@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Plus, Play, Trash2 } from 'lucide-react'
 import { useI18n } from '@/i18n'
+import { visibleCategories } from '@/__shared__/utils/categories'
 import { cn } from '@/__shared__/utils/cn'
 import { ApiError, templatesApi, usersApi } from '@/api'
 import { useFinanceStore } from '@/store/finance'
@@ -204,12 +205,16 @@ export function SettingsTemplatesPage() {
     () => new Map(categories.map((category) => [category.id, category])),
     [categories],
   )
+  /* The template form only offers categories that can still be picked: hidden
+     ones are out, and a hidden parent takes its subcategories with it. Labels of
+     existing templates keep reading the full list through categoryById. */
+  const selectableCategories = useMemo(() => visibleCategories(categories), [categories])
 
   const openCreate = () => {
     setName('')
     setAmount('')
     setAccountId(accounts.find((item) => !item.crypto)?.id ?? '')
-    setCategoryId(categories[0] ? String(categories[0].id) : '')
+    setCategoryId(selectableCategories[0] ? String(selectableCategories[0].id) : '')
     setOpen(true)
   }
 
@@ -369,7 +374,7 @@ export function SettingsTemplatesPage() {
                   ariaLabel={t('recordForm.category')}
                   value={categoryId}
                   onValueChange={setCategoryId}
-                  options={categories.map((item) => ({ value: String(item.id), label: item.name }))}
+                  options={selectableCategories.map((item) => ({ value: String(item.id), label: item.name }))}
                 />
               </Field>
             </div>

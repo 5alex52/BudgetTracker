@@ -37,6 +37,7 @@ from .schemas import BalanceOverview
 from .schemas import BalanceOverviewAccount
 from .schemas import CategoryCreate
 from .schemas import CategoryNode
+from .schemas import CategoryResponse
 from .schemas import CategoryStat
 from .schemas import CategoryTotal
 from .schemas import CategoryType
@@ -758,7 +759,7 @@ class CategoryService(BaseService[CategoryModel, CategoryCreate, CategoryUpdate]
         from ..cache import Cache
 
         key = Cache.make_key(
-            "categories:list",
+            "categories:list:v2",
             user=str(user_id),
             type=category_type.value if category_type is not None else None,
             parent=parent_id,
@@ -767,9 +768,7 @@ class CategoryService(BaseService[CategoryModel, CategoryCreate, CategoryUpdate]
         )
         hit = await Cache.get(key)
         if hit is not None:
-            from .schemas import Category
-
-            return [Category(**item) for item in hit]
+            return [CategoryResponse(**item) for item in hit]
 
         maker = _resolve_session_maker(session_maker)
         async with maker() as session:
@@ -781,7 +780,7 @@ class CategoryService(BaseService[CategoryModel, CategoryCreate, CategoryUpdate]
                 offset=offset,
                 limit=limit,
             )
-        await Cache.set(key, [c.__dict__ for c in categories], ttl=600)
+        await Cache.set(key, [CategoryResponse.model_validate(c).model_dump() for c in categories], ttl=600)
         return categories
 
     @classmethod
@@ -949,7 +948,7 @@ class CategoryService(BaseService[CategoryModel, CategoryCreate, CategoryUpdate]
 
         start_date, end_date = normalize_period(start_date, end_date)
         key = Cache.make_key(
-            "categories:tree",
+            "categories:tree:v2",
             user=str(user_id),
             type=category_type.value if category_type is not None else None,
             start=start_date,
@@ -979,6 +978,7 @@ class CategoryService(BaseService[CategoryModel, CategoryCreate, CategoryUpdate]
                 parent_id=category.parent_id,
                 icon=category.icon,
                 color=category.color,
+                is_hidden=category.is_hidden,
                 transactions_count=counts.get(category.id, (0, 0.0))[0],
             )
             for category in categories

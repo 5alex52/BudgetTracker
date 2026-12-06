@@ -104,6 +104,7 @@ export function toCategory(dto: CategoryDto): Category {
     color: dto.color || DEFAULT_CATEGORY_COLOR,
     type: dto.type,
     parentId: dto.parent_id,
+    hidden: dto.is_hidden,
   }
 }
 
@@ -119,6 +120,7 @@ export function flattenTree(nodes: CategoryNodeDto[], type?: Category['type']): 
         color: node.color || DEFAULT_CATEGORY_COLOR,
         type: node.type,
         parentId: node.parent_id,
+        hidden: node.is_hidden,
         transactionsCount: node.transactions_count,
         children: node.children?.length ? [] : undefined,
       })
@@ -137,6 +139,7 @@ export function toCategoryTree(nodes: CategoryNodeDto[]): Category[] {
     color: node.color || DEFAULT_CATEGORY_COLOR,
     type: node.type,
     parentId: node.parent_id,
+    hidden: node.is_hidden,
     transactionsCount: node.transactions_count,
     children: toCategoryTree(node.children ?? []),
   }))

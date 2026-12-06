@@ -100,6 +100,8 @@ class CategoryBase(BaseModel):
     parent_id: Optional[int] = None
     icon: Optional[str] = Field("category", max_length=255)
     color: Optional[str] = Field("#6366f1", max_length=20)
+    #: Hidden from the record form and template pickers; reports keep it
+    is_hidden: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -114,6 +116,7 @@ class CategoryUpdate(BaseModel):
     parent_id: Optional[int] = None
     icon: Optional[str] = Field(None, max_length=255)
     color: Optional[str] = Field(None, max_length=20)
+    is_hidden: Optional[bool] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -352,6 +355,8 @@ class CategoryNode(BaseModel):
     parent_id: Optional[int] = None
     icon: Optional[str] = None
     color: Optional[str] = None
+    #: Hiding is per category: the client decides whether a hidden parent hides its children
+    is_hidden: bool = False
     transactions_count: int = 0
     children: List["CategoryNode"] = Field(default_factory=list)
 

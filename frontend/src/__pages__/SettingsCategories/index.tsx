@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { EyeOff, Plus, Trash2 } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { cn } from '@/__shared__/utils/cn'
 import type { Category } from '@/__shared__/types/models'
@@ -11,7 +11,7 @@ import { useTheme } from '@/hooks/useTheme'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/field'
-import { SegmentedControl } from '@/components/ui/toggles'
+import { SegmentedControl, Switch } from '@/components/ui/toggles'
 import { Dialog, DialogContent } from '@/components/ui/dialogs'
 import { useToast } from '@/components/ui/toast'
 import { CategoryIcon } from '@/__shared__/utils/category-icon'
@@ -77,15 +77,37 @@ const ICONS = [
   'ticket',
   'sparkles',
   'leaf',
+  // Second extended set: household, devices, legal, misc
+  'wine',
+  'smile',
+  'pencil',
+  'gem',
+  'shield',
+  'bell',
+  'zap',
+  'key',
+  'square-parking',
+  'tv',
+  'palette',
+  'stethoscope',
+  'mail',
+  'monitor',
+  'wifi',
+  'phone',
+  'gavel',
+  'building-2',
+  'rotate-ccw',
+  'tag',
 ]
 
 /**
  * "Settings → Categories".
  *
  * Parent categories on the left, subcategories of the selected one on the right.
- * Everything is written to the server immediately: create, rename, color, icon, delete.
- * "Spending character" and "hide" from the mockup were dropped: the category data model
- * only has name, type, parent, icon and color.
+ * Everything is written to the server immediately: create, rename, color, icon, hide, delete.
+ * "Spending character" from the mockup was dropped: the category data model
+ * has no such field. "Hidden from picker" is a real flag: the category stays in
+ * reports and old records but is no longer offered by the record form and templates.
  */
 export function SettingsCategoriesPage() {
   const { t } = useI18n()
@@ -121,6 +143,7 @@ export function SettingsCategoriesPage() {
       color: parentId === null ? PALETTE[0] : (parent?.color ?? PALETTE[0]),
       type: parentId === null ? 'expense' : (parent?.type ?? 'expense'),
       parentId,
+      hidden: false,
       transactionsCount: 0,
       children: [],
     })
@@ -142,12 +165,18 @@ export function SettingsCategoriesPage() {
           parent_id: draft.parentId ?? null,
           icon: draft.icon,
           color: draft.color,
+          is_hidden: Boolean(draft.hidden),
         })
         // Open the root right away so it can be filled with subcategories
         if (draft.parentId === null) setActiveParent(created.id)
         toast({ title: t('settings.categories.saved'), description: draft.name, tone: 'success' })
       } else {
-        await updateCategory(draft.id, { name: draft.name.trim(), icon: draft.icon, color: draft.color })
+        await updateCategory(draft.id, {
+          name: draft.name.trim(),
+          icon: draft.icon,
+          color: draft.color,
+          is_hidden: Boolean(draft.hidden),
+        })
         toast({ title: t('state.saved'), description: draft.name, tone: 'success' })
       }
       setDraft(null)
@@ -227,6 +256,12 @@ export function SettingsCategoriesPage() {
                     <CategoryIcon name={item.icon} className="size-3.5" />
                   </span>
                   <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  {item.hidden && (
+                    <EyeOff
+                      className="size-3.5 shrink-0 text-fg-tertiary"
+                      aria-label={t('settings.categories.hiddenBadge')}
+                    />
+                  )}
                   <span className="text-caption text-fg-tertiary">
                     {childCount(item) || (item.transactionsCount ?? 0)}
                   </span>
@@ -279,6 +314,12 @@ export function SettingsCategoriesPage() {
                     {t('records.found', { count: item.transactionsCount ?? 0 })}
                   </p>
                 </div>
+                {item.hidden && (
+                  <EyeOff
+                    className="size-3.5 shrink-0 text-fg-tertiary"
+                    aria-label={t('settings.categories.hiddenBadge')}
+                  />
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -353,6 +394,22 @@ export function SettingsCategoriesPage() {
                   />
                 </Field>
               )}
+
+              <div className="rounded-md bg-surface-2/60 p-3">
+                <Switch
+                  checked={Boolean(draft.hidden)}
+                  onCheckedChange={(next) => setDraft({ ...draft, hidden: next })}
+                  label={
+                    <span className="flex items-center gap-1.5">
+                      <EyeOff className="size-3.5 text-fg-tertiary" aria-hidden="true" />
+                      {t('settings.categories.hidden')}
+                    </span>
+                  }
+                />
+                <p className="mt-1.5 pl-10 text-caption text-fg-tertiary">
+                  {t('settings.categories.hiddenHint')}
+                </p>
+              </div>
 
               <div>
                 <p className="mb-2 text-label font-medium text-fg-primary">

@@ -16,6 +16,7 @@ import { SegmentedControl, Switch } from '@/components/ui/toggles'
 import { FilterSelect } from '@/components/ui/overlays'
 import { useToast } from '@/components/ui/toast'
 import { CategoryIcon } from '@/__shared__/utils/category-icon'
+import { visibleCategories } from '@/__shared__/utils/categories'
 import { cn } from '@/__shared__/utils/cn'
 import { toLocalDateISO } from '@/__shared__/utils/format'
 
@@ -101,14 +102,33 @@ export function AddRecordDialog({
 
   const isTransfer = type === 'transfer'
 
-  /* Categories for the current record type: expense and income don't mix */
-  const availableCategories = useMemo(
-    () =>
-      isTransfer
-        ? []
-        : categories.filter((category) => category.type === (type === 'income' ? 'income' : 'expense')),
-    [categories, type, isTransfer],
-  )
+  /* Categories for the current record type: expense and income don't mix.
+     Hidden categories stay out of the picker, and hiding a parent hides its
+     whole branch — visibleCategories() already walks that rule. The exception is
+     the category of the record being edited: if it was hidden after the record
+     was created, dropping it would empty the select and make the record
+     impossible to save without switching categories. So the current category and
+     every parent above it stay selectable, which also keeps the branch reachable
+     in the dropdown. A transfer has no category at all. */
+  const availableCategories = useMemo(() => {
+    if (isTransfer) return []
+    const visibleIds = new Set(visibleCategories(categories).map((category) => category.id))
+    const keepIds = new Set<number>()
+    if (editing && record) {
+      const byId = new Map(categories.map((category) => [category.id, category]))
+      // The edited record's category plus its ancestors, up to the root
+      let current = byId.get(record.categoryId)
+      while (current && !keepIds.has(current.id)) {
+        keepIds.add(current.id)
+        current = current.parentId === null ? undefined : byId.get(current.parentId)
+      }
+    }
+    return categories.filter(
+      (category) =>
+        category.type === (type === 'income' ? 'income' : 'expense') &&
+        (visibleIds.has(category.id) || keepIds.has(category.id)),
+    )
+  }, [categories, type, isTransfer, editing, record])
 
   /**
    * Flat "parent → children" list: group headers in the dropdown were removed

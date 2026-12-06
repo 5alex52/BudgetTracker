@@ -89,6 +89,8 @@ class CategoryModel(Base):
     )
     icon: Mapped[str] = mapped_column(sa.String(255), default="category", nullable=False)
     color: Mapped[str] = mapped_column(sa.String(20), default="#6366f1", nullable=False)
+    #: Hidden from the record form and template pickers; reports keep it
+    is_hidden: Mapped[bool] = mapped_column(sa.Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(sa.DateTime, default=func.now())
     updated_at: Mapped[datetime] = mapped_column(sa.DateTime, onupdate=func.now(), nullable=True)
 

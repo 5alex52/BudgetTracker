@@ -415,6 +415,10 @@ export const ru = {
   'settings.categories.characterOptional': 'Необязательные',
   'settings.categories.characterIncome': 'Доход',
   'settings.categories.hide': 'Скрыть',
+  'settings.categories.hidden': 'Скрыть при создании записи',
+  'settings.categories.hiddenHint':
+    'Категория останется в отчётах и в старых записях, но не будет предлагаться в форме записи и в шаблонах.',
+  'settings.categories.hiddenBadge': 'Скрыта из выбора',
   'settings.categories.saved': 'Категория сохранена',
   'settings.categories.empty': 'Категорий пока нет',
   'settings.tags.add': 'Добавить метку',
