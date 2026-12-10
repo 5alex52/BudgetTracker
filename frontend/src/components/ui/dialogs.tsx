@@ -207,19 +207,23 @@ export const DialogContent = forwardRef<ElementRef<typeof DialogPrimitive.Conten
                 ]
               : [
                   'fixed left-1/2 top-1/2 w-[min(92vw,var(--dialog-w,560px))]',
-                  'max-h-[calc(100dvh-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain',
+                  'max-h-[calc(100dvh-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overflow-x-hidden overscroll-contain',
                 ],
             'p-4 sm:p-6',
             className,
           )}
           {...rest}
         >
+          {/* The sheet caps its own height, so this frame is the bounded column the
+              body scrolls inside: without flex-1/min-h-0 it grows past max-h, the
+              panel gets clipped and the scroll area never overflows. */}
           <motion.div
             ref={dragFrame}
             initial={panel.initial}
             animate={panel.animate}
             exit={panel.exit}
             data-sheet-dragging={dragging ? 'true' : undefined}
+            className={asSheet ? 'flex min-h-0 flex-1 flex-col' : undefined}
           >
             {asSheet && (
               <>
@@ -239,7 +243,10 @@ export const DialogContent = forwardRef<ElementRef<typeof DialogPrimitive.Conten
                 >
                   <span className="h-1 w-9 rounded-pill bg-stroke-strong" />
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 [scrollbar-gutter:stable] md:contents">
+                {/* Scrolls on the sheet and inside the desktop panel alike; the
+                    footer below stays out of the scroller so "Add"/"Save" is
+                    always reachable. */}
+                <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 [scrollbar-gutter:stable] md:px-0 md:[scrollbar-gutter:auto]">
                   <DialogBody title={title} description={description}>
                     {children}
                   </DialogBody>

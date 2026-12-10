@@ -17,6 +17,7 @@ import { FilterSelect } from '@/components/ui/overlays'
 import { useToast } from '@/components/ui/toast'
 import { CategoryIcon } from '@/__shared__/utils/category-icon'
 import { visibleCategories } from '@/__shared__/utils/categories'
+import { CategorySelect } from '@/components/records/CategorySelect'
 import { cn } from '@/__shared__/utils/cn'
 import { toLocalDateISO } from '@/__shared__/utils/format'
 
@@ -130,19 +131,12 @@ export function AddRecordDialog({
     )
   }, [categories, type, isTransfer, editing, record])
 
-  /**
-   * Flat "parent → children" list: group headers in the dropdown were removed
-   * on request; nesting reads via indent and a color dot.
-   */
-  const categoryOptions = useMemo(() => {
-    const parents = availableCategories.filter((category) => category.parentId === null)
-    return parents.flatMap((parent) => [
-      { value: String(parent.id), label: parent.name, dotColor: parent.color },
-      ...availableCategories
-        .filter((category) => category.parentId === parent.id)
-        .map((child) => ({ value: String(child.id), label: child.name, indent: true, dotColor: child.color })),
-    ])
-  }, [availableCategories])
+  /* The picker lists parents only, so the default is a root category: opening
+     the form must not pre-select a subcategory the list would have to unfold. */
+  const firstCategory = useMemo(
+    () => availableCategories.find((category) => category.parentId === null) ?? availableCategories[0],
+    [availableCategories],
+  )
 
   const formAccounts = useMemo(
     () => accounts.filter((item) => !item.archived && !item.crypto),
@@ -189,9 +183,9 @@ export function AddRecordDialog({
   useEffect(() => {
     if (!open || editing || isTransfer) return
     if (categoryId && availableCategories.some((category) => String(category.id) === categoryId)) return
-    setCategoryId(availableCategories[0] ? String(availableCategories[0].id) : '')
+    setCategoryId(firstCategory ? String(firstCategory.id) : '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing, isTransfer, availableCategories])
+  }, [open, editing, isTransfer, firstCategory])
 
   /* The transfer destination can't equal the source: keep the selection valid */
   useEffect(() => {
@@ -331,7 +325,7 @@ export function AddRecordDialog({
           className="grid gap-5 md:grid-cols-[1.2fr_1fr]"
         >
           {/* Left column: amount, account, category, note */}
-          <motion.div variants={fieldBlock} className={cn('space-y-4 rounded-md border p-4', accent.border)}>
+          <motion.div variants={fieldBlock} className={cn('min-w-0 space-y-4 rounded-md border p-4', accent.border)}>
             <div className={cn('flex gap-2', accent.chip)}>
               <SegmentedControl
                 aria-label={t('recordForm.type')}
@@ -433,11 +427,12 @@ export function AddRecordDialog({
                 error={categoryInvalid ? t('recordForm.required') : undefined}
                 required
               >
-                <FilterSelect
+                <CategorySelect
                   ariaLabel={t('recordForm.category')}
+                  categories={availableCategories}
                   value={categoryId}
                   onValueChange={setCategoryId}
-                  options={categoryOptions}
+                  invalid={categoryInvalid}
                 />
               </Field>
             )}
@@ -453,13 +448,13 @@ export function AddRecordDialog({
           </motion.div>
 
           {/* Right column: "other details" */}
-          <motion.div variants={fieldBlock} className="space-y-4">
+          <motion.div variants={fieldBlock} className="min-w-0 space-y-4">
             <div className="rounded-md bg-surface-2/60 p-3">
               <p className="mb-2 flex items-center gap-1.5 text-caption font-medium uppercase tracking-wide text-fg-tertiary">
                 <CalendarClock className="size-3.5" aria-hidden="true" />
                 {t('recordForm.date')}
               </p>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid min-w-0 grid-cols-2 gap-2 [&>*]:min-w-0">
                 <DatePicker value={date} onChange={setDate} ariaLabel={t('recordForm.date')} inputSize="sm" />
                 <Input
                   type="time"
