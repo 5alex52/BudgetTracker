@@ -10,6 +10,7 @@ import { Slider } from '@/components/ui/toggles'
 import { Button } from '@/components/ui/button'
 import { FilterSelect } from '@/components/ui/overlays'
 import { CategoryIcon } from '@/__shared__/utils/category-icon'
+import { visibleCategories } from '@/__shared__/utils/categories'
 import { duration, EASE_OUT, MAX_STAGGER_ITEMS, STAGGER_CHILDREN } from '@/__shared__/motion'
 
 /** Filters in UI terms: the records page converts them to API parameters. */
@@ -85,6 +86,12 @@ export function FilterPanel({
     [accounts, t],
   )
 
+  /* The same rule the record form follows: a category hidden from the pickers is
+     not offered here either, and hiding a parent hides its whole branch. Records
+     already filed under a hidden category stay in reports — this list is only
+     about what a person chooses to filter by. */
+  const filterCategories = useMemo(() => visibleCategories(categories), [categories])
+
   const toggleAccount = (id: string) =>
     onChange({
       ...value,
@@ -156,8 +163,8 @@ export function FilterPanel({
       title: t('filters.categories'),
       content: (
         <div className="max-h-44 space-y-2.5 overflow-y-auto pr-1">
-          {categories.length === 0 && <p className="text-caption text-fg-tertiary">{t('state.empty')}</p>}
-          {categories.map((category) => (
+          {filterCategories.length === 0 && <p className="text-caption text-fg-tertiary">{t('state.empty')}</p>}
+          {filterCategories.map((category) => (
             <Checkbox
               key={category.id}
               checked={value.categoryIds.includes(category.id)}

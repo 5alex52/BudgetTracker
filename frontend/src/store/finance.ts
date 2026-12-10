@@ -179,8 +179,13 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   categoryById: (id) => get().categories.find((category) => category.id === id),
   subcategories: () => toSubcategories(get().categories),
   currencyCodes: () => {
-    const codes = new Set<string>(get().rates.map((rate) => rate.code))
-    get().accounts.forEach((account) => codes.add(account.currency))
+    /* Currencies the reader already holds come first — an active account before an
+       archived one, the rest of the catalog after them. A filter list should not
+       start with a currency nobody has. */
+    const codes = new Set<string>()
+    const byActivity = [...get().accounts].sort((left, right) => Number(left.archived) - Number(right.archived))
+    byActivity.forEach((account) => codes.add(account.currency))
+    get().rates.forEach((rate) => codes.add(rate.code))
     return [...codes]
   },
 
