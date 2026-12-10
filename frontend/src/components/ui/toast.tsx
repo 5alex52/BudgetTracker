@@ -24,6 +24,8 @@ interface ToastItem {
   title: string
   description?: string
   tone: ToastTone
+  /** Set while the card plays its exit: removed from the stack when it is done */
+  closing?: boolean
 }
 
 interface ToastApi {
@@ -61,11 +63,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setItems((prev) => [...prev.slice(-(MAX_VISIBLE - 1)), { id: Date.now() + Math.random(), title, description, tone }])
   }, [])
 
+  const dismiss = useCallback((id: number) => {
+    setItems((prev) => prev.filter((entry) => entry.id !== id))
+  }, [])
+
+  /* Dismissal goes through the exit animation: the card is marked as closing, the
+     animated frame inside the Root fades out, and only then is the item removed
+     from the stack. Cutting it from state directly made toasts vanish in one frame. */
+  const close = useCallback((id: number) => {
+    setItems((prev) => prev.map((entry) => (entry.id === id ? { ...entry, closing: true } : entry)))
+  }, [])
+
   const value = useMemo<ToastApi>(() => ({ toast }), [toast])
 
   return (
     <ToastContext.Provider value={value}>
-      <ToastPrimitive.Provider swipeDirection="right" duration={4200}>
+      {/* Short on purpose: a toast reports something that already happened, and the
+          record list is the place to look next. The exit is a short drop-and-fade. */}
+      <ToastPrimitive.Provider swipeDirection="right" duration={2600}>
         {children}
         {items.map((item, index) => (
           <ToastCard
@@ -75,7 +90,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                another instead of three cards landing in the same frame. */
             index={index}
             closeLabel={t('common.close')}
-            onDismiss={() => setItems((prev) => prev.filter((entry) => entry.id !== item.id))}
+            onClose={() => close(item.id)}
+            onDismissed={() => dismiss(item.id)}
           />
         ))}
         <ToastPrimitive.Viewport
@@ -95,13 +111,16 @@ function ToastCard({
   item,
   index,
   closeLabel,
-  onDismiss,
+  onClose,
+  onDismissed,
 }: {
   item: ToastItem
   /** Position in the stack — drives the cascade delay of a burst */
   index: number
   closeLabel: string
-  onDismiss: () => void
+  /** Starts the exit: the item stays in the stack until onDismissed */
+  onClose: () => void
+  onDismissed: () => void
 }) {
   const ref = useRef<HTMLLIElement | null>(null)
   const frame = useRef<number | null>(null)
@@ -131,12 +150,21 @@ function ToastCard({
     [],
   )
 
+  /* The removal is deferred by exactly the exit: the frame fades and drops, then
+     the row leaves the stack. A timer rather than onExitComplete keeps it on
+     schedule even when animations are paused. */
+  useEffect(() => {
+    if (!item.closing) return
+    const timer = setTimeout(onDismissed, 190)
+    return () => clearTimeout(timer)
+  }, [item.closing, onDismissed])
+
   return (
     <ToastPrimitive.Root
       ref={ref}
       data-toast="true"
       onOpenChange={(open) => {
-        if (!open) onDismiss()
+        if (!open) onClose()
       }}
       onPointerMove={handlePointerMove}
       className={cn(
@@ -148,7 +176,7 @@ function ToastCard({
       )}
     >
       <AnimatePresence>
-        {present && (
+        {present && !item.closing && (
           <motion.div
             /* Enter is a spring, not a tween: a toast is thrown in from below
                and settles, which reads as "this just happened". It rises 12 px
@@ -157,7 +185,11 @@ function ToastCard({
                toasts fired together arrive in order rather than colliding. */
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 0, transition: toastTransition.exit }}
+            exit={
+              reduced
+                ? { opacity: 0, transition: toastTransition.exit }
+                : { opacity: 0, y: 6, scale: 0.98, transition: toastTransition.exit }
+            }
             transition={
               reduced
                 ? { duration: duration('overlayIn', true) }
