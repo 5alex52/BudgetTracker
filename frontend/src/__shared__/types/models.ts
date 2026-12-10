@@ -66,6 +66,11 @@ export interface RecordItem {
   transferAmount?: number
   /** Fee charged for the transfer, already written as its own expense record */
   transferFee?: number
+  /** Currency of the destination account (the received amount is in it) */
+  transferCurrency?: Currency
+  /** What the subscription itself charges, when its currency differs from the account's */
+  serviceSubAmount?: number
+  serviceSubCurrency?: Currency
   /** Signed amount: expense is negative, income is positive */
   amount: number
   currency: Currency

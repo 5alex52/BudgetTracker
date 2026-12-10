@@ -262,6 +262,19 @@ it writes a **separate expense record** on the source account under «Финан
 it along — every path rolls back the account balance, because balances are maintained in the service, not by
 cascades. A fee is an ordinary expense: it shows up in lists and reports, while the transfer itself stays excluded.
 
+### Subscription Charges
+
+A tracked subscription bills in the **account currency**: a USD-priced service attached to a RUB account
+writes a RUB record (converted with the same personal/catalog rates the rest of the app uses), so the amount
+can be edited later like any other record. The subscription's own figure is kept on the record in
+`service_sub_amount` / `service_sub_currency_id` and shown muted next to the amount in the list.
+`collect_due` skips (subscription, date) pairs that already have a record, so nothing bills twice.
+
+Reminders (Telegram + Web Push) fire at 12:00 of "due date − `user.reminder_days_before`" in the user's
+timezone and stay open for one day. A chat id of 0 or -1 is a seed/test placeholder, not a link: those accounts
+are treated as "Telegram not connected", and a push subscription that answers 401/403 (stale VAPID keys) is
+deleted instead of being retried forever. `service_sub_reminders` is the per-(subscription, due date) dedup log.
+
 ### Caching
 
 - **Categories**: Redis, TTL 600 s, invalidated on every category or record change. Key pattern

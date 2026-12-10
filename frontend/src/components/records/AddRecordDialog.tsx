@@ -33,6 +33,47 @@ function toIso(date: string, time: string): string {
   return `${date}T${time || '00:00'}:00`
 }
 
+/* The form remembers the account and the moment of the last record it created:
+   entering the next expense of the same day rarely starts from a blank form.
+   The memory expires after half an hour and then the defaults are back. */
+const PREFILL_KEY = 'bt:record-prefill'
+const PREFILL_TTL_MS = 30 * 60 * 1000
+
+interface Prefill {
+  accountId: string
+  date: string
+  time: string
+  at: number
+}
+
+function readPrefill(): Prefill | null {
+  try {
+    const raw = localStorage.getItem(PREFILL_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<Prefill>
+    if (
+      typeof parsed.at !== 'number' ||
+      Date.now() - parsed.at > PREFILL_TTL_MS ||
+      typeof parsed.accountId !== 'string' ||
+      typeof parsed.date !== 'string' ||
+      typeof parsed.time !== 'string'
+    ) {
+      return null
+    }
+    return parsed as Prefill
+  } catch {
+    return null
+  }
+}
+
+function writePrefill(prefill: Omit<Prefill, 'at'>): void {
+  try {
+    localStorage.setItem(PREFILL_KEY, JSON.stringify({ ...prefill, at: Date.now() }))
+  } catch {
+    // private mode or a full quota: the form simply opens with the defaults
+  }
+}
+
 /**
  * The form's two columns arrive one after the other: a rise of RISE px, 40 ms
  * apart, on the house ease. Nothing here moves a field into place — the blocks
@@ -166,16 +207,22 @@ export function AddRecordDialog({
       return
     }
 
+    /* A fresh record starts where the previous one did, while that memory is
+       fresh; an account that is gone (archived, deleted) falls back to the default. */
+    const prefill = readPrefill()
+    const prefillAccount = prefill ? formAccounts.find((item) => item.id === prefill.accountId) : undefined
     setType('expense')
     setAmount('')
-    setAccountId(formAccounts[0]?.id ?? '')
+    setAccountId(prefillAccount?.id ?? formAccounts[0]?.id ?? '')
     setToAccountId('')
     setToAmount('')
     setFee('')
     setCategoryId('')
     setNote('')
-    setDate(toLocalDateISO(new Date()))
-    setTime(new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }))
+    setDate(prefillAccount ? prefill!.date : toLocalDateISO(new Date()))
+    setTime(
+      prefillAccount ? prefill!.time : new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
+    )
     setTagIds([])
     setMakeTemplate(false)
     setTouched(false)
@@ -276,6 +323,7 @@ export function AddRecordDialog({
         toast({ title: t('state.saved'), description: t('records.updateSuccess'), tone: 'success' })
       } else {
         await createRecord(payload)
+        writePrefill({ accountId: String(accountId), date, time })
         toast({ title: t('records.created'), description: t('records.createSuccess'), tone: 'success' })
         // "Create a template" is a separate request: the template lives its own life
         if (makeTemplate) {

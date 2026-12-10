@@ -14,6 +14,7 @@ import { useDebounced } from '@/hooks/useApi'
 import { AppShell } from '@/components/layout/AppShell'
 import { EMPTY_FILTERS, FilterPanel, type RecordFilters } from '@/components/filters/FilterPanel'
 import { Amount } from '@/components/data/Amount'
+import { RecordAmounts } from '@/components/records/RecordAmounts'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/field'
@@ -524,7 +525,7 @@ function RecordRow({
         </p>
       </div>
 
-      <Amount value={item.amount} currency={item.currency} size="sm" className="shrink-0" />
+      <RecordAmounts item={item} className="shrink-0 justify-end text-right" />
 
       <span>
         <DropdownMenu>

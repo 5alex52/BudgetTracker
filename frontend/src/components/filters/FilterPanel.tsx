@@ -1,4 +1,4 @@
-import { Children, isValidElement, useState, type ReactNode } from 'react'
+import { Children, isValidElement, useMemo, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ChevronDown } from 'lucide-react'
 import { useI18n } from '@/i18n'
@@ -59,6 +59,32 @@ export function FilterPanel({
   const [recordType, setRecordType] = useState('all')
   const [range, setRange] = useState<[number, number]>([0, 5000])
 
+  /* Accounts that no longer take part in the usual flow — excluded from statistics
+     and archived ones — stay selectable (their records are still there) but are
+     listed after the active ones and under their own caption, so nobody reads them
+     as part of the working set. */
+  const accountGroups = useMemo(
+    () =>
+      [
+        {
+          key: 'active',
+          label: '',
+          items: accounts.filter((account) => !account.archived && !account.excluded),
+        },
+        {
+          key: 'excluded',
+          label: t('analytics.accountsGroupExcluded'),
+          items: accounts.filter((account) => !account.archived && account.excluded),
+        },
+        {
+          key: 'archived',
+          label: t('analytics.accountsGroupArchived'),
+          items: accounts.filter((account) => account.archived),
+        },
+      ].filter((group) => group.items.length > 0),
+    [accounts, t],
+  )
+
   const toggleAccount = (id: string) =>
     onChange({
       ...value,
@@ -98,22 +124,29 @@ export function FilterPanel({
       content: (
         <div className="max-h-44 space-y-2.5 overflow-y-auto pr-1">
           {accounts.length === 0 && <p className="text-caption text-fg-tertiary">{t('state.empty')}</p>}
-          {accounts.map((account) => (
-            <Checkbox
-              key={account.id}
-              checked={value.accountIds.includes(account.id)}
-              onCheckedChange={() => toggleAccount(account.id)}
-              label={
-                <span className="flex items-center gap-1.5">
-                  <span
-                    className="size-1.5 rounded-full"
-                    style={{ backgroundColor: account.tint }}
-                    aria-hidden="true"
-                  />
-                  {account.name}
-                </span>
-              }
-            />
+          {accountGroups.map((group) => (
+            <div key={group.key} className="space-y-2.5">
+              {group.label && (
+                <p className="pt-1 text-overline uppercase tracking-wide text-fg-tertiary">{group.label}</p>
+              )}
+              {group.items.map((account) => (
+                <Checkbox
+                  key={account.id}
+                  checked={value.accountIds.includes(account.id)}
+                  onCheckedChange={() => toggleAccount(account.id)}
+                  label={
+                    <span className="flex items-center gap-1.5">
+                      <span
+                        className="size-1.5 rounded-full"
+                        style={{ backgroundColor: account.tint }}
+                        aria-hidden="true"
+                      />
+                      {account.name}
+                    </span>
+                  }
+                />
+              ))}
+            </div>
           ))}
         </div>
       ),

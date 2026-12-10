@@ -208,6 +208,9 @@ export interface TransactionDto {
   transfer_amount?: number | null
   /** Bank fee for the transfer itself (type=transfer only) */
   transfer_fee?: number | null
+  /** What the subscription charges in its own currency; the record is in the account currency */
+  service_sub_amount?: number | null
+  service_sub_currency_id?: string | null
   amount: number
   currency_id: string
   type: TransactionTypeValue
@@ -229,6 +232,8 @@ export interface TransactionWithDetailsDto extends TransactionDto {
   currency_symbol: string
   /** Name of the transfer destination account */
   transfer_account_name: string | null
+  /** Currency of the destination account: the received amount is expressed in it */
+  transfer_currency_id?: string | null
 }
 
 export interface TransactionCreate {

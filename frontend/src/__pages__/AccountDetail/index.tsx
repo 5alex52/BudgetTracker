@@ -24,6 +24,7 @@ import { AppShell } from '@/components/layout/AppShell'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Amount } from '@/components/data/Amount'
+import { RecordAmounts } from '@/components/records/RecordAmounts'
 import { Checkbox, SegmentedControl } from '@/components/ui/toggles'
 import { LineChart } from '@/components/charts/charts'
 import { CategoryIcon } from '@/__shared__/utils/category-icon'
@@ -441,7 +442,7 @@ export function AccountDetailPage() {
                             {item.date} · {item.time}
                           </p>
                         </div>
-                        <Amount value={item.amount} currency={item.currency} size="sm" className="shrink-0" />
+                        <RecordAmounts item={item} className="shrink-0 justify-end text-right" />
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon-sm" aria-label={t('records.rowMenu')}>
