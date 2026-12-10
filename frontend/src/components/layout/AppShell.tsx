@@ -92,8 +92,10 @@ export function AppShell({ children, sidebar, header, context, onAddRecord }: Ap
             'pb-[calc(var(--tabbar-h)+10px+env(safe-area-inset-bottom)+16px)]',
           )}
         >
+          {/* The sidebar scrolls on its own: a tall filter panel used to be
+              reachable only after the page below it was scrolled to its end. */}
           {sidebar && (
-            <aside className="hidden w-[var(--sidebar-w)] shrink-0 md:sticky md:top-[calc(var(--nav-h)+16px)] md:block">
+            <aside className="hidden w-[var(--sidebar-w)] shrink-0 md:sticky md:top-[calc(var(--nav-h)+16px)] md:block md:max-h-[calc(100dvh-var(--nav-h)-16px)] md:overflow-y-auto md:overscroll-contain md:pr-1">
               {sidebar}
             </aside>
           )}

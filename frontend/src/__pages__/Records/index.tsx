@@ -119,6 +119,60 @@ export function RecordsPage() {
     setSelected([])
   }, [apiFilters, load])
 
+  /* Endless list: the next page is fetched before the reader reaches the bottom.
+     Two triggers on purpose — an intersection observer (cheap, fires only on
+     change) and a scroll-position check that also covers documents where the
+     observer is throttled. Both go through one guard, so a fast scroll cannot
+     stack two appends of the same page. */
+  const sentinel = useRef<HTMLDivElement | null>(null)
+  const loadingMore = useRef(false)
+  const hasMore = records.length < totals
+
+  useEffect(() => {
+    if (!hasMore) return
+    /** One page ahead of the sentinel: the rows are in place before the reader gets there */
+    const NEAR = 900
+
+    const askForMore = () => {
+      const node = sentinel.current
+      if (!node || loadingMore.current || useRecordsStore.getState().loading) return
+      if (node.getBoundingClientRect().top > window.innerHeight + NEAR) return
+      loadingMore.current = true
+      void load(undefined, { append: true }).finally(() => {
+        loadingMore.current = false
+      })
+    }
+
+    /* A plain time throttle rather than requestAnimationFrame: the check is one
+       bounding box and a comparison, and it must keep working in a background tab
+       (where rAF is paused) when the reader returns to a long list. */
+    let lastCheck = 0
+    const onScroll = () => {
+      const now = performance.now()
+      if (now - lastCheck < 120) return
+      lastCheck = now
+      askForMore()
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true })
+    const node = sentinel.current
+    const observer =
+      node &&
+      new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) askForMore()
+        },
+        { rootMargin: `${NEAR}px 0px` },
+      )
+    if (node && observer) observer.observe(node)
+    askForMore()
+
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      observer?.disconnect()
+    }
+  }, [hasMore, load, records.length])
+
   /* Rows that were just deleted keep their place for the length of their exit
      animation: the store replaces the whole array on "show more" and on a
      refetch, so the deleted row would otherwise be gone before React could
@@ -427,16 +481,18 @@ export function RecordsPage() {
           )
         })}
 
-        {/* Load more: the server returns pages of 100 records */}
-        {records.length < totals && (
-          <div className="border-t border-stroke-subtle px-4 py-3 text-center">
+        {/* The server returns pages of 100 records; scrolling loads the next one.
+            The button stays as the keyboard/no-scroll path and as the visible
+            "still loading" mark. */}
+        {hasMore && (
+          <div ref={sentinel} className="border-t border-stroke-subtle px-4 py-3 text-center">
             <Button
               variant="subtle"
               size="sm"
-              disabled={loading}
+              loading={loading}
               onClick={() => void load(undefined, { append: true })}
             >
-              {loading ? t('state.loading') : t('records.showMore')}
+              {t('records.showMore')}
             </Button>
           </div>
         )}
