@@ -257,7 +257,8 @@ class UserService(BaseService[UserModel, UserCreate, UserUpdate]):
             if user.telegram_link_code is None:
                 user.telegram_link_code = secrets.token_hex(8)
                 await session.commit()
-            chat_id = user.telegram_id
+            # A seed/test account may carry a placeholder (0, -1): no chat to write to
+            chat_id = user.telegram_id if user.telegram_id and user.telegram_id > 0 else None
 
         bot_username = await _bot_username()
         deep_link = f"https://t.me/{bot_username}?start={user.telegram_link_code}" if bot_username else None

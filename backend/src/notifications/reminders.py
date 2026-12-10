@@ -48,10 +48,14 @@ _LINK_CONFIRM = {
 def should_remind(now_user: datetime, due_local: datetime, lead_days: int) -> bool:
     """Pure decision: is it time to remind about the charge happening on due_local?
 
-    The trigger fires at 12:00 of (due date − lead days) in the user's timezone.
+    The trigger fires at 12:00 of (due date − lead days) in the user's timezone and
+    stays open for a day. A stale due date — a paused rule, a subscription that
+    stopped billing — must not produce a "charged tomorrow" notice weeks later, and
+    once the charge date itself has passed the reminder has nothing to announce.
     """
     remind_at = datetime.combine(due_local.date() - timedelta(days=lead_days), REMINDER_TIME)
-    return now_user.replace(tzinfo=None) >= remind_at
+    current = now_user.replace(tzinfo=None)
+    return remind_at <= current < remind_at + timedelta(days=1)
 
 
 def reminder_message(name: str, price, currency: str, lead_days: int, locale: Optional[str]) -> str:
@@ -122,8 +126,9 @@ async def run_due_reminders(session_maker: async_sessionmaker) -> int:
                 service_sub.name, float(service_sub.price), service_sub.currency_id, lead, user.locale
             )
             deliverable = False
-            # Telegram: needs both a linked chat and a configured bot
-            if user.telegram_id and settings.TELEGRAM_BOT_TOKEN:
+            # Telegram: needs both a linked chat and a configured bot. A seed or a
+            # test account may carry a fake chat id (0, -1): that is not a link.
+            if user.telegram_id and user.telegram_id > 0 and settings.TELEGRAM_BOT_TOKEN:
                 try:
                     await send_notification("telegram", str(user.telegram_id), None, message)
                     deliverable = True
@@ -146,7 +151,11 @@ async def run_due_reminders(session_maker: async_sessionmaker) -> int:
                         )
                         deliverable = True
                     except Exception as caught:  # noqa: BLE001
-                        if getattr(getattr(caught, "response", None), "status_code", None) in (404, 410):
+                        # 404/410: the browser dropped the subscription. 401/403: the
+                        # keys no longer match this server's VAPID pair (keys rotated or
+                        # the subscription belongs to another origin) — nothing will ever
+                        # be delivered through it, so it must not linger and retry.
+                        if getattr(getattr(caught, "response", None), "status_code", None) in (401, 403, 404, 410):
                             await session.execute(
                                 sa_delete(PushSubscriptionModel).where(PushSubscriptionModel.id == sub.id)
                             )

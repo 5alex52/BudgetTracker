@@ -35,9 +35,12 @@ def test_remind_two_days_before():
     assert should_remind(_at(0, 12, 0), due, lead_days=2)
 
 
-def test_overdue_still_reminds_once():
+def test_overdue_due_date_is_not_announced_late():
+    """A paused rule leaves an old due date behind: its reminder must not say "tomorrow"."""
     due = _at(-3, 0)
-    assert should_remind(_at(0, 12, 0), due, lead_days=1)
+    assert not should_remind(_at(0, 12, 0), due, lead_days=1)
+    # the trigger window itself still reminds
+    assert should_remind(_at(-4, 13, 0), due, lead_days=1)
 
 
 # --- message text ----------------------------------------------------------

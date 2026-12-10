@@ -216,7 +216,7 @@ export function SettingsPage() {
   const checkTelegram = async () => {
     const updated = await usersApi.getProfile()
     setUser(updated)
-    if (updated.telegram_id) {
+    if ((updated.telegram_id ?? 0) > 0) {
       setTelegramLink(null)
       toast({ title: t('settings.telegramLinked'), tone: 'success' })
     } else {
@@ -348,7 +348,7 @@ export function SettingsPage() {
               icon={<Send className="size-4" />}
               hint={telegramLink ? t('settings.telegramOpen') : t('settings.telegramHint')}
             >
-              {user?.telegram_id ? (
+              {(user?.telegram_id ?? 0) > 0 ? (
                 <div className="flex items-center gap-2">
                   <span className="text-caption text-fg-tertiary">{t('settings.telegramLinked')}</span>
                   <Button variant="subtle" size="sm" onClick={() => void disconnectTelegram()}>
