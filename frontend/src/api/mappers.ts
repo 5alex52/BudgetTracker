@@ -219,6 +219,8 @@ export function toCurrencyRate(dto: CurrencyRateDto): CurrencyRate {
     rate: dto.rate,
     base: dto.is_base,
     custom: dto.is_custom,
+    source: dto.source ?? undefined,
+    updatedAt: dto.updated_at ?? undefined,
   }
 }
 

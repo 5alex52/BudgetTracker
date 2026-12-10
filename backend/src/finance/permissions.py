@@ -27,6 +27,7 @@ class FinancePermission(BasePermission):
         "create_currency",
         "update_currency",
         "delete_currency",
+        "refresh_currency_rates",
     }
 
     async def __call__(self, current_user: Optional[Any] = None, **kwargs) -> None:

@@ -538,6 +538,7 @@ export const ru = {
   'currencies.rate': 'Курс',
   'currencies.inUse': 'в счетах',
   'currencies.available': 'Доступно для открытия новых счетов',
+  'currencies.ratesUpdated': 'Курс НБРБ обновлён {when} · источник: {source}',
 
   // ------------------------------ биллинг (API) ----------------------------
 

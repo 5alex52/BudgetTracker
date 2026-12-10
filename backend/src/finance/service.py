@@ -29,6 +29,7 @@ from .models import CurrencyModel
 from .models import SubscriptionModel
 from .models import TransactionModel
 from .models import UserCurrencyRateModel
+from .rates import as_utc
 from .schemas import AccountCreate
 from .schemas import AccountSummary
 from .schemas import AccountType
@@ -300,6 +301,7 @@ class CurrencyService(BaseService[CurrencyModel, CurrencyCreate, CurrencyUpdate]
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid exchange rate")
         rates = []
         for currency in currencies:
+            personal = currency.code in overrides
             rate_to_base = overrides.get(currency.code, currency.exchange_rate_to_base)
             rates.append(
                 CurrencyRate(
@@ -308,7 +310,11 @@ class CurrencyService(BaseService[CurrencyModel, CurrencyCreate, CurrencyUpdate]
                     symbol=currency.symbol,
                     rate=round(base_rate / rate_to_base, 6) if rate_to_base else 0.0,
                     is_base=currency.code == base_currency.code,
-                    is_custom=currency.code in overrides,
+                    is_custom=personal,
+                    # A personal rate is the user's own number: crediting myfin.by
+                    # for it would be a lie, so the source is dropped there.
+                    source=None if personal else currency.rate_source,
+                    updated_at=None if personal else as_utc(currency.rate_updated_at),
                 )
             )
         return rates
@@ -389,8 +395,14 @@ class CurrencyService(BaseService[CurrencyModel, CurrencyCreate, CurrencyUpdate]
             currency = await cls.dao.find_one_or_none(session, code=code)
             if currency is None:
                 raise _not_found("Currency not found")
-            for field, value in schema.model_dump(exclude_unset=True).items():
+            changes = schema.model_dump(exclude_unset=True)
+            for field, value in changes.items():
                 setattr(currency, field, value)
+            if "exchange_rate_to_base" in changes:
+                # The rate was typed by a person, not pulled: drop the source so the
+                # currencies screen stops crediting the daily sync for this number.
+                currency.rate_source = None
+                currency.rate_updated_at = None
             await session.commit()
         return currency
 

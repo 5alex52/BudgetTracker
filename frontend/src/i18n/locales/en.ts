@@ -523,6 +523,7 @@ export const en: Translations = {
   'currencies.rate': 'Rate',
   'currencies.inUse': 'in use',
   'currencies.available': 'Available for opening new accounts',
+  'currencies.ratesUpdated': 'NBRB rates updated {when} · source: {source}',
 
 
   // ------------------------- settings: privacy -----------------------------

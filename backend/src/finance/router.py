@@ -35,6 +35,7 @@ from .schemas import CategoryType
 from .schemas import CategoryUpdate
 from .schemas import CurrencyCreate
 from .schemas import CurrencyRate
+from .schemas import CurrencyRatesSync
 from .schemas import CurrencyResponse
 from .schemas import CurrencyUpdate
 from .schemas import SubscriptionCreate
@@ -821,6 +822,20 @@ async def reset_user_currency_rate(
 ) -> None:
     """Revert to the catalog rate."""
     await CurrencyViewSet.reset_rate(request=request, code=code, user=user, session_maker=session_maker)
+
+
+@currencies_router.post("/refresh", status_code=status.HTTP_200_OK, response_model=CurrencyRatesSync)
+async def refresh_currency_rates(
+    request: Request,
+    user: CurrentUser,
+    session_maker: async_sessionmaker = Depends(get_async_session_maker),
+) -> CurrencyRatesSync:
+    """Refresh the catalog from myfin.by now (superuser only).
+
+    The same pull runs daily in the background; this endpoint exists for the
+    admin who does not want to wait for the next tick.
+    """
+    return await CurrencyViewSet.refresh_rates(request=request, user=user, session_maker=session_maker)
 
 
 @currencies_router.get("/{code}", status_code=status.HTTP_200_OK, response_model=CurrencyResponse)

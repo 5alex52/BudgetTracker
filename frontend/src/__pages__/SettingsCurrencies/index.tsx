@@ -11,6 +11,18 @@ import { Field, Input } from '@/components/ui/field'
 import { Dialog, DialogContent } from '@/components/ui/dialogs'
 import { useToast } from '@/components/ui/toast'
 
+/** When the catalog was last pulled: "10 дек., 23:24" in the reader's locale. */
+function formatSyncMoment(value: string, locale: 'ru' | 'en'): string | null {
+  const moment = new Date(value)
+  if (Number.isNaN(moment.getTime())) return null
+  return new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(moment)
+}
+
 /**
  * "Settings → Currencies".
  *
@@ -23,7 +35,7 @@ import { useToast } from '@/components/ui/toast'
  * is opened in a new currency.
  */
 export function SettingsCurrenciesPage() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const { toast } = useToast()
   const rates = useFinanceStore((state) => state.rates)
   const accounts = useFinanceStore((state) => state.accounts)
@@ -59,6 +71,21 @@ export function SettingsCurrenciesPage() {
     }
     return { active: activeList, inactive: inactiveList }
   }, [rates, usedCurrencies])
+
+  /**
+   * The service refreshes the catalog in one run, so the newest stamped currency
+   * speaks for all of them. Personal rates carry no source and are left out.
+   */
+  const synced = useMemo(() => {
+    const stamped = rates.filter((item) => item.source && item.updatedAt && !item.custom)
+    if (stamped.length === 0) return null
+    const latest = stamped.reduce((newest, item) =>
+      new Date(item.updatedAt as string) > new Date(newest.updatedAt as string) ? item : newest,
+    )
+    const when = formatSyncMoment(latest.updatedAt as string, locale)
+    if (!when) return null
+    return { when, source: latest.source as string }
+  }, [rates, locale])
 
   const openEdit = (rate: CurrencyRate) => {
     setDraft(rate)
@@ -284,6 +311,12 @@ export function SettingsCurrenciesPage() {
             </tbody>
           </table>
         </div>
+
+        {synced && (
+          <p className="border-t border-stroke-subtle px-4 py-2.5 text-caption text-fg-tertiary">
+            {t('currencies.ratesUpdated', { when: synced.when, source: synced.source })}
+          </p>
+        )}
       </Card>
 
       <Dialog open={Boolean(draft)} onOpenChange={(next) => !next && setDraft(null)}>

@@ -99,6 +99,10 @@ export interface CurrencyRate {
   base?: boolean
   /** Rate overridden by the user */
   custom?: boolean
+  /** Where the catalog rate came from ("myfin.by"); empty for a personal rate */
+  source?: string
+  /** When the catalog rate was pulled (ISO, UTC) */
+  updatedAt?: string
 }
 
 export interface Subcategory {

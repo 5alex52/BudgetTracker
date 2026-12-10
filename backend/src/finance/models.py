@@ -31,6 +31,11 @@ class CurrencyModel(Base):
     symbol: Mapped[str] = mapped_column(sa.String(10), default="$", nullable=False)
     exchange_rate_to_base: Mapped[float] = mapped_column(sa.Float, default=1.0, nullable=False)
     last_updated: Mapped[datetime] = mapped_column(sa.DateTime, default=func.now(), onupdate=func.now())
+    #: Where the catalog rate came from ("myfin.by") and when it was pulled; both empty
+    #: once someone set the rate by hand, so the UI never credits an outside source
+    #: for a number the service did not fetch.
+    rate_source: Mapped[Optional[str]] = mapped_column(sa.String(64), nullable=True)
+    rate_updated_at: Mapped[Optional[datetime]] = mapped_column(sa.DateTime, nullable=True)
 
     accounts: Mapped[List["AccountModel"]] = relationship("AccountModel", back_populates="currency")
     transactions: Mapped[List["TransactionModel"]] = relationship("TransactionModel", back_populates="currency")

@@ -322,6 +322,9 @@ class CurrencyUpdate(BaseModel):
 class CurrencyResponse(CurrencyBase):
     exchange_rate_to_base: float
     last_updated: Optional[datetime] = None
+    #: Set by the daily sync; empty when the rate was entered by hand
+    rate_source: Optional[str] = None
+    rate_updated_at: Optional[datetime] = None
 
 
 # --------------------------------------------------------------------------- #
@@ -398,6 +401,22 @@ class CurrencyRate(BaseModel):
     is_base: bool = False
     #: Rate overridden by the user (personal), not taken from the catalog
     is_custom: bool = False
+    #: Where the catalog rate came from and when it was pulled (UTC). Only set for
+    #: catalog rates: a personal rate is the user's own number.
+    source: Optional[str] = None
+    updated_at: Optional[datetime] = None
+
+
+class CurrencyRatesSync(BaseModel):
+    """Result of a manual "refresh rates" run."""
+
+    source: str
+    #: Catalog rows that received a fresh rate
+    updated: int = 0
+    #: Catalog currencies the source does not quote; they keep their previous rate
+    missing: List[str] = Field(default_factory=list)
+    #: UTC moment of the pull; empty when the source was unreachable
+    at: Optional[datetime] = None
 
 
 # --------------------------------------------------------------------------- #

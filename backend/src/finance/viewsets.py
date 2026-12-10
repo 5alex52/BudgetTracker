@@ -12,6 +12,8 @@ from src.viewset import check_permissions
 from .models import AccountModel
 from .models import CategoryModel
 from .models import CurrencyModel
+from .rates import as_utc
+from .rates import sync_currency_rates
 from .models import SubscriptionModel
 from .models import TransactionModel
 from .permissions import FinancePermission
@@ -27,6 +29,7 @@ from .schemas import CategoryType
 from .schemas import CategoryUpdate
 from .schemas import CurrencyCreate
 from .schemas import CurrencyRate
+from .schemas import CurrencyRatesSync
 from .schemas import CurrencyUpdate
 from .schemas import SubscriptionCreate
 from .schemas import SubscriptionUpdate
@@ -601,6 +604,22 @@ class CurrencyViewSet(BaseViewSet[str, CurrencyCreate, CurrencyUpdate]):
         **kwargs,
     ) -> None:
         await cls.service.reset_user_rate(code=code, user_id=user.id, session_maker=session_maker)
+
+    @classmethod
+    @check_permissions(action="refresh_currency_rates")
+    async def refresh_rates(
+        cls,
+        session_maker: async_sessionmaker = Depends(get_async_session_maker),
+        **kwargs,
+    ) -> CurrencyRatesSync:
+        """Pull the current rates from the catalog's outside source (superuser only)."""
+        result = await sync_currency_rates(session_maker)
+        return CurrencyRatesSync(
+            source=result.source,
+            updated=result.updated,
+            missing=result.missing,
+            at=as_utc(result.at),
+        )
 
     @classmethod
     @check_permissions(action="retrieve_currency")

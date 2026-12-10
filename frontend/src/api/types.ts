@@ -295,6 +295,10 @@ export interface CurrencyRateDto {
   rate: number
   is_base: boolean
   is_custom: boolean
+  /** Where the catalog rate came from (null for a personal rate) */
+  source: string | null
+  /** ISO UTC moment of the last pull (null for a personal rate) */
+  updated_at: string | null
 }
 
 /* ------------------------------- analytics ------------------------------- */

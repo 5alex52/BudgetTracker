@@ -241,6 +241,18 @@ Where:
 - `rate_to_base` — personal rate if set, otherwise catalog rate
 - `base_rate` — rate of the user's base currency (e.g. BYN/USD)
 
+The catalog itself is anchored to USD: `currencies.exchange_rate_to_base` is the price of one unit in
+dollars, and any absolute rate must follow that convention (a sale/analysis layer divides by the base row).
+
+### Daily Currency Rates
+
+`backend/src/finance/rates.py` keeps the catalog fresh from **myfin.by** (the National Bank rates page —
+the site has no JSON API, so the HTML table is parsed). A background loop started in the app lifespan
+pulls at most twice a day, and the superuser endpoint `POST /api/finance/currencies/refresh` forces a pull.
+Fetched BYN quotes are converted through the dollar row; a currency the source skips keeps its old rate.
+Each refreshed row records `rate_source` ("myfin.by") and `rate_updated_at`, which the currencies screen
+shows under the table. A manual rate edit clears both, and personal rates never credit the source.
+
 ### Caching
 
 - **Categories**: Redis, TTL 600 s, invalidated on every category or record change. Key pattern
