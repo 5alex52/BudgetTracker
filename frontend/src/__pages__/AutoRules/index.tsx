@@ -8,6 +8,7 @@ import { useFinanceStore } from '@/store/finance'
 import { ServiceIcon } from '@/components/icons/service-icons'
 import { AppShell } from '@/components/layout/AppShell'
 import { Amount } from '@/components/data/Amount'
+import { UpcomingCharges } from '@/components/data/UpcomingCharges'
 import { ValueBarChart } from '@/components/charts/charts'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
@@ -329,6 +330,9 @@ export function AutoRulesPage() {
           </div>
           <p className="text-caption text-fg-tertiary">{t('subs.count', { count: rules.length })}</p>
         </Card>
+
+        {/* Upcoming charges: when the next money leaves, before the list says what */}
+        <UpcomingCharges items={rules} />
 
         {/* Charges chart by schedule */}
         {chartPoints.length > 0 && (

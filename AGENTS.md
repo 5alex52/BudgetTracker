@@ -273,6 +273,11 @@ can be edited later like any other record. The subscription's own figure is kept
 `service_sub_amount` / `service_sub_currency_id` and shown muted next to the amount in the list.
 `collect_due` skips (subscription, date) pairs that already have a record, so nothing bills twice.
 
+Both the Subscriptions and the Auto-rules page open with **Upcoming charges**
+(`components/data/UpcomingCharges.tsx`): the next 30 days expanded from each rule's `next_payment_date` by its own
+frequency (daily/weekly/monthly/quarterly/yearly), one bar per charge date, amounts summed in the base currency.
+It is computed on the client from the rules the page already loads — no extra request.
+
 Reminders (Telegram + Web Push) fire at 12:00 of "due date − `user.reminder_days_before`" in the user's
 timezone and stay open for one day. A chat id of 0 or -1 is a seed/test placeholder, not a link: those accounts
 are treated as "Telegram not connected", and a push subscription that answers 401/403 (stale VAPID keys) is
