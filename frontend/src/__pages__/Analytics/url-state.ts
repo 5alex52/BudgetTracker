@@ -16,9 +16,22 @@ import {
 } from '@/components/data/PeriodPicker'
 import { toLocalDateISO } from '@/__shared__/utils/format'
 
-export type AnalyticsTab = 'report' | 'balance' | 'cashflow' | 'advanced'
+/**
+ * Two tabs: the overview with every chart, and the income/expense report.
+ * "balance", "cashflow" and "advanced" used to be tabs of their own; they are
+ * sections of the overview now, and old links to them open it.
+ */
+export type AnalyticsTab = 'overview' | 'report'
 
-export const ANALYTICS_TABS: readonly AnalyticsTab[] = ['report', 'balance', 'cashflow', 'advanced']
+export const ANALYTICS_TABS: readonly AnalyticsTab[] = ['overview', 'report']
+
+/** Old links and bookmarks keep working: a former tab is the overview. */
+const LEGACY_TABS: Record<string, AnalyticsTab> = {
+  balance: 'overview',
+  cashflow: 'overview',
+  advanced: 'overview',
+  report: 'report',
+} as const
 
 /**
  * The period an analytics report opens with.
@@ -31,7 +44,10 @@ export const ANALYTICS_TABS: readonly AnalyticsTab[] = ['report', 'balance', 'ca
 export const DEFAULT_PERIOD: PeriodPreset = 'last30Days'
 
 export function parseTab(value: string | null): AnalyticsTab {
-  return ANALYTICS_TABS.find((tab) => tab === value) ?? 'report'
+  if (!value) return 'overview'
+  const legacy = LEGACY_TABS[value]
+  if (legacy) return legacy
+  return ANALYTICS_TABS.find((tab) => tab === value) ?? 'overview'
 }
 
 /**

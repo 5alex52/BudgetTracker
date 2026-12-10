@@ -360,7 +360,7 @@ export function AnalyticsPage() {
     })
   }
 
-  const changeTab = (next: string) => patchParams({ tab: next === 'report' ? null : next })
+  const changeTab = (next: string) => patchParams({ tab: next === 'overview' ? null : next })
 
   const changeAccounts = (ids: number[]) => patchParams({ accounts: formatAccounts(ids) })
 
@@ -907,7 +907,7 @@ export function AnalyticsPage() {
           />
         </div>
 
-        {/* Tabs: the same period told from four sides */}
+        {/* Two tabs: the charts, and the income/expense report */}
         <div className="mb-4 overflow-x-auto pb-1">
           <div className="min-w-max">
             <SegmentedControl
@@ -915,10 +915,8 @@ export function AnalyticsPage() {
               value={tab}
               onValueChange={changeTab}
               items={[
+                { value: 'overview', label: t('analytics.tab.overview') },
                 { value: 'report', label: t('analytics.tab.report') },
-                { value: 'balance', label: t('analytics.tab.balance') },
-                { value: 'cashflow', label: t('analytics.tab.cashflow') },
-                { value: 'advanced', label: t('analytics.tab.advanced') },
               ]}
             />
           </div>
@@ -1239,7 +1237,7 @@ export function AnalyticsPage() {
           </>
         )}
 
-        {tab === 'balance' && (
+        {tab === 'overview' && (
           <div className="grid auto-rows-fr grid-cols-1 gap-4 lg:grid-cols-2">
             <ChartCard
               slot="balance-line"
@@ -1340,7 +1338,7 @@ export function AnalyticsPage() {
           </div>
         )}
 
-        {tab === 'cashflow' && (
+        {tab === 'overview' && (
           <div className="grid auto-rows-fr grid-cols-1 gap-4 lg:grid-cols-2">
             <ChartCard
               slot="cashflow-bars"
@@ -1463,7 +1461,7 @@ export function AnalyticsPage() {
           </div>
         )}
 
-        {tab === 'advanced' && (
+        {tab === 'overview' && (
           <div className="grid auto-rows-fr grid-cols-1 gap-4 lg:grid-cols-2">
             {/* Comparison with the previous period of the same length */}
             <ChartCard

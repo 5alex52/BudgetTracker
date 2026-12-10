@@ -205,6 +205,7 @@ export const ru = {
 
   // ------------------------------ аналитика --------------------------------
   'analytics.title': 'Аналитика',
+  'analytics.tab.overview': 'Обзор',
   'analytics.tab.report': 'Отчет о доходах и расходах',
   'analytics.tab.balance': 'Динамика баланса',
   'analytics.tab.cashflow': 'Денежный поток',

@@ -196,6 +196,7 @@ export const en: Translations = {
   'filters.reset': 'Reset filter',
 
   'analytics.title': 'Analytics',
+  'analytics.tab.overview': 'Overview',
   'analytics.tab.report': 'Income and expense report',
   'analytics.tab.balance': 'Balance dynamics',
   'analytics.tab.cashflow': 'Cash flow',
