@@ -141,13 +141,21 @@ def parse_nbrb_rates(html: str) -> Dict[str, Tuple[float, float]]:
     parser.close()
     rates: Dict[str, Tuple[float, float]] = {}
     for cells in parser.rows:
-        if len(cells) < 5:
+        if len(cells) < 4:
             continue
-        code = cells[3].strip().upper()
-        if not CODE_PATTERN.match(code):
+        # The site serves two layouts: with and without the "tomorrow" column.
+        # The code cell and the last cell are the same in both, so the rate is the
+        # first number to the left of the code instead of a fixed column index.
+        code_index = next((index for index, cell in enumerate(cells) if CODE_PATTERN.match(cell.strip().upper())), None)
+        if code_index is None:
             continue
-        rate = _to_float(cells[1])
-        units = _to_float(cells[4])
+        code = cells[code_index].strip().upper()
+        rate = None
+        for cell in cells[1 : code_index + 1]:
+            rate = _to_float(cell)
+            if rate is not None:
+                break
+        units = _to_float(cells[-1])
         if rate is None or units is None or rate <= 0 or units <= 0:
             continue
         rates[code] = (rate, units)

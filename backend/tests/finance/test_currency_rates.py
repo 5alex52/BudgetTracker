@@ -50,6 +50,36 @@ def test_parse_ignores_the_other_tables_on_the_page():
     assert set(parse_nbrb_rates(NBRB_HTML)) == {"USD", "EUR", "RUB"}
 
 
+#: The same page sometimes arrives without the "Курс на завтра" column
+NBRB_HTML_COMPACT = """
+<table class="default-table"><thead><tr class="row head"><th>Валюта</th><th>Курс</th><th>Код</th><th>Единиц</th></tr></thead>
+<tbody>
+<tr class=" row body odd" data-key="0"><td><a href="/bank/kursy_valjut_nbrb/usd">Доллар США</a></td>
+  <td>3.0228</td><td><span class="flag flag-us"></span>USD</td><td>1</td></tr>
+<tr class=" row body even" data-key="1"><td><a href="/bank/kursy_valjut_nbrb/rub">Российский рубль</a></td>
+  <td>3.6688</td><td><span class="flag flag-ru"></span>RUB</td><td>100</td></tr>
+</tbody></table>
+"""
+
+
+def test_parse_handles_the_layout_without_the_tomorrow_column():
+    """myfin.by serves two table shapes; both must yield the same codes and units."""
+    parsed = parse_nbrb_rates(NBRB_HTML_COMPACT)
+
+    assert parsed == {"USD": (3.0228, 1), "RUB": (3.6688, 100)}
+
+
+def test_parse_skips_a_row_without_a_code():
+    broken = """
+    <table class="default-table">
+    <tr><td>Доллар США</td><td>3.0</td><td>1</td></tr>
+    <tr><td>Евро</td><td>нет данных</td><td>EUR</td><td>1</td></tr>
+    </table>
+    """
+
+    assert parse_nbrb_rates(broken) == {}
+
+
 def _fake_fetch(prices):
     """Stand-in for the HTTP call: the tests never touch myfin.by."""
 
