@@ -204,15 +204,19 @@ export function RecordsPage() {
   /** Rate of each currency: currency units per 1 base unit. */
   const rateMap = useMemo(() => new Map(rates.map((rate) => [rate.code, rate.rate])), [rates])
 
+  /** Totals count money earned and spent. A transfer only moves money between the
+      reader's own accounts — it belongs in the list, not in the sum. */
+  const countedRecords = useMemo(() => records.filter((item) => item.type !== 'transfer'), [records])
+
   /** Total in the base currency: all records are converted at the current rate */
   const totalInBase = useMemo(() => {
     let sum = 0
-    records.forEach((item) => {
+    countedRecords.forEach((item) => {
       const rate = rateMap.get(item.currency) ?? 1
       sum += item.amount / rate
     })
     return sum
-  }, [records, rateMap])
+  }, [countedRecords, rateMap])
   const allSelected = records.length > 0 && selected.length === records.length
 
   /** Bulk delete: the server accepts a list of ids in one request */
@@ -382,10 +386,13 @@ export function RecordsPage() {
               </Button>
             </>
           )}
-          <span className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-fg-tertiary">
-            {t('records.total')}:
-            <Amount value={totalInBase} currency={baseCurrency} size="sm" tone="neutral" />
-          </span>
+          {/* A filter that only shows transfers has no total to report */}
+          {countedRecords.length > 0 && (
+            <span className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-fg-tertiary">
+              {t('records.total')}:
+              <Amount value={totalInBase} currency={baseCurrency} size="sm" tone="neutral" />
+            </span>
+          )}
         </div>
 
         {loading && records.length === 0 && (
@@ -425,7 +432,10 @@ export function RecordsPage() {
 
         {grouped.days.map(([date, items]) => {
           // mixed currencies of the day are converted to base — otherwise $10 would sum with 5 RUB as "10"
-          const dayTotal = items.reduce((sum, item) => sum + item.amount / (rateMap.get(item.currency) ?? 1), 0)
+          /* The day header sums income and expenses only: transfers are shown below it
+             but do not change what the day cost. */
+          const dayAmounts = items.filter((item) => item.type !== 'transfer')
+          const dayTotal = dayAmounts.reduce((sum, item) => sum + item.amount / (rateMap.get(item.currency) ?? 1), 0)
           return (
             <section key={date} aria-label={formatDay(date, locale)}>
               {/* Sticky: the day stays readable while its rows scroll under it.
@@ -439,7 +449,9 @@ export function RecordsPage() {
                 className="sticky top-[var(--header-h,0px)] z-sticky flex items-center justify-between gap-2 bg-surface-2/60 px-4 py-1.5 [backdrop-filter:blur(6px)]"
               >
                 <h2 className="text-caption font-medium text-fg-secondary">{formatDay(date, locale)}</h2>
-                <Amount value={dayTotal} currency={baseCurrency} size="xs" tone="neutral" className="text-fg-tertiary" />
+                {dayAmounts.length > 0 && (
+                  <Amount value={dayTotal} currency={baseCurrency} size="xs" tone="neutral" className="text-fg-tertiary" />
+                )}
               </motion.div>
               <ul>
                 <AnimatePresence initial={false}>

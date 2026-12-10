@@ -379,7 +379,10 @@ export function AccountDetailPage() {
             )}
 
             {groups.map(([date, items]) => {
-              const dayTotal = items.reduce((sum, item) => sum + item.amount, 0)
+              /* Transfers are listed but not summed: moving money to another own
+                 account does not change what the day cost. */
+              const dayAmounts = items.filter((item) => item.type !== 'transfer')
+              const dayTotal = dayAmounts.reduce((sum, item) => sum + item.amount, 0)
               return (
                 <div key={date}>
                   {/* Sticky day header: the date stays readable while its rows
@@ -399,7 +402,7 @@ export function AccountDetailPage() {
                         year: 'numeric',
                       }).format(new Date(`${date}T00:00:00`))}
                     </span>
-                    <Amount value={dayTotal} currency={account.currency} size="xs" />
+                    {dayAmounts.length > 0 && <Amount value={dayTotal} currency={account.currency} size="xs" />}
                   </motion.div>
                   <ul>
                     <AnimatePresence initial={false}>
