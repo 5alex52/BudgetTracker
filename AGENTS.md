@@ -284,6 +284,10 @@ deleted instead of being retried forever. `service_sub_reminders` is the per-(su
 
 ### Transaction Exclusion Logic
 
+A transfer is stored once, on the source account. The **records list** therefore counts it in both accounts'
+history — filtering by account also matches `transfer_account_id` (`match_transfers_by_destination` in the DAO).
+Aggregates keep the default: a transfer is counted once, on its source side.
+
 Transfers are excluded from:
 - Income / expense totals
 - Category breakdowns

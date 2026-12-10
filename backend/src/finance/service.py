@@ -1227,6 +1227,9 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                 offset=offset,
                 limit=limit,
                 sort=sort,
+                # The Records list answers "what happened with this account",
+                # which includes the transfers that arrived in it.
+                match_transfers_by_destination=True,
                 **params,
             )
 
@@ -1251,6 +1254,7 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                 account_id=account_id,
                 category_id=category_id,
                 transaction_type=transaction_type,
+                match_transfers_by_destination=True,
                 **params,
             )
 

@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import List
 from typing import Optional
 
+from sqlalchemy import and_
 from sqlalchemy import case
 from sqlalchemy import func
 from sqlalchemy import or_
@@ -292,6 +293,7 @@ class TransactionDAO(BaseDAO[TransactionModel, TransactionCreate, TransactionUpd
         amount_max: Optional[float] = None,
         tag_ids: Optional[Sequence[int]] = None,
         only_statistics: bool = False,
+        match_transfers_by_destination: bool = False,
     ) -> Select:
         """Base filter set for the transaction list and all aggregates.
 
@@ -301,6 +303,11 @@ class TransactionDAO(BaseDAO[TransactionModel, TransactionCreate, TransactionUpd
 
         ``only_statistics`` drops accounts flagged "excluded from statistics":
         aggregates then do not mix in money the user asked to ignore.
+
+        match_transfers_by_destination widens an account filter to the money that
+        arrived: a transfer is stored on the source account only, so without it
+        the account history would miss every incoming transfer. It stays off by
+        default because aggregates must keep counting a transfer once.
         """
         stmt = (
             select(cls.model)
@@ -314,10 +321,24 @@ class TransactionDAO(BaseDAO[TransactionModel, TransactionCreate, TransactionUpd
         )
         if only_statistics:
             stmt = stmt.where(AccountModel.is_excluded.is_(False))
+
+        def account_scope(ids: List[int]):
+            """Rows that touched these accounts: the source side, and (on request) the destination."""
+            condition = cls.model.account_id.in_(ids)
+            if not match_transfers_by_destination:
+                return condition
+            return or_(
+                condition,
+                and_(
+                    cls.model.type == TransactionType.TRANSFER,
+                    cls.model.transfer_account_id.in_(ids),
+                ),
+            )
+
         if account_id is not None:
-            stmt = stmt.where(cls.model.account_id == account_id)
+            stmt = stmt.where(account_scope([account_id]))
         if account_ids:
-            stmt = stmt.where(cls.model.account_id.in_(list(account_ids)))
+            stmt = stmt.where(account_scope(list(account_ids)))
         if category_id is not None:
             stmt = stmt.where(cls.model.category_id == category_id)
         if category_ids:
@@ -394,6 +415,7 @@ class TransactionDAO(BaseDAO[TransactionModel, TransactionCreate, TransactionUpd
         offset: int = 0,
         limit: int = 100,
         sort: str = "date_desc",
+        match_transfers_by_destination: bool = False,
         **filters,
     ) -> List[TransactionModel]:
         merged = dict(filters)
@@ -407,6 +429,7 @@ class TransactionDAO(BaseDAO[TransactionModel, TransactionCreate, TransactionUpd
             transaction_type=transaction_type,
             start_date=start_date,
             end_date=end_date,
+            match_transfers_by_destination=match_transfers_by_destination,
             **merged,
         )
         field, descending = cls.SORT_OPTIONS.get(sort, cls.SORT_OPTIONS["date_desc"])
@@ -417,9 +440,19 @@ class TransactionDAO(BaseDAO[TransactionModel, TransactionCreate, TransactionUpd
         return list(result.scalars().unique().all())
 
     @classmethod
-    async def count_filtered(cls, session: AsyncSession, user_id, **filters) -> int:
+    async def count_filtered(
+        cls, session: AsyncSession, user_id, match_transfers_by_destination: bool = False, **filters
+    ) -> int:
         filters = await cls._expand_categories(session, user_id, filters)
-        subquery = cls._filtered_stmt(user_id=user_id, **filters).order_by(None).subquery()
+        subquery = (
+            cls._filtered_stmt(
+                user_id=user_id,
+                match_transfers_by_destination=match_transfers_by_destination,
+                **filters,
+            )
+            .order_by(None)
+            .subquery()
+        )
         stmt = select(func.count()).select_from(subquery)
         result = await session.execute(stmt)
         return int(result.scalar() or 0)

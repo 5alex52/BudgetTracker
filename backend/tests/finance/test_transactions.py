@@ -385,3 +385,30 @@ async def test_transfer_requires_distinct_account(account, user, session_maker):
         )
 
     assert error.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_account_filter_includes_incoming_transfers(account, second_account, user, session_maker):
+    """A transfer lives on the source account; the destination history must see it too."""
+    moved = await create_transaction(
+        session_maker,
+        user.id,
+        account_id=account.id,
+        category_id=None,
+        amount=100.0,
+        type=TransactionType.TRANSFER,
+        transfer_account_id=second_account.id,
+    )
+
+    arrived = await TransactionService.get_list_by_user(
+        user.id, account_ids=[second_account.id], session_maker=session_maker
+    )
+    assert [row.id for row in arrived] == [moved.id]
+    assert (
+        await TransactionService.count_by_user(user.id, account_ids=[second_account.id], session_maker=session_maker)
+        == 1
+    )
+
+    # The source side keeps its own record
+    left = await TransactionService.get_list_by_user(user.id, account_ids=[account.id], session_maker=session_maker)
+    assert [row.id for row in left] == [moved.id]
