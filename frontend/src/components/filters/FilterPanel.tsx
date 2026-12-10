@@ -281,6 +281,17 @@ export function FilterPanel({
     },
   ]
 
+  /* How much is chosen in each group: a collapsed group still tells what it holds,
+     otherwise collapsing would hide the active filter. */
+  const badges: Record<string, number> = {
+    accounts: value.accountIds.length,
+    categories: value.categoryIds.length,
+    tags: value.tagIds.length,
+    currencies: value.currencies.length,
+    types: value.types.length,
+    amount: value.amountMin !== undefined || value.amountMax !== undefined ? 1 : 0,
+  }
+
   return (
     <div className={cn('content-card flex flex-col gap-4 p-4', className)}>
       <div className="flex items-center justify-between gap-2">
@@ -291,7 +302,14 @@ export function FilterPanel({
       </div>
 
       {groups.map((group) => (
-        <FilterGroup key={group.id} title={group.title}>
+        <FilterGroup
+          key={group.id}
+          title={group.title}
+          badge={badges[group.id]}
+          /* Accounts stay open — the most used filter. The rest start folded so
+             the whole menu is on screen at once instead of ending below the fold. */
+          defaultOpen={group.id === 'accounts'}
+        >
           {group.content}
         </FilterGroup>
       ))}
@@ -300,7 +318,7 @@ export function FilterPanel({
 }
 
 /**
- * Filter group: expanded by default, collapsible for compactness on mobile.
+ * Filter group: collapsible, folded by default so the whole menu fits the screen.
  *
  * The body unfolds through AnimatePresence, and its rows enter in a cascade
  * (40 ms apart, at most MAX_STAGGER_ITEMS then in place) — so opening a group
@@ -309,8 +327,19 @@ export function FilterPanel({
  * labels and hit areas are untouched, and the animation ends before any pointer
  * event can land on a half-transparent row.
  */
-function FilterGroup({ title, children }: { title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(true)
+function FilterGroup({
+  title,
+  badge = 0,
+  defaultOpen = false,
+  children,
+}: {
+  title: string
+  /** Selected options inside the group, shown while it is folded */
+  badge?: number
+  defaultOpen?: boolean
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(defaultOpen)
   const reduced = useReducedMotion()
 
   /* One wrapper per direct child that is not the "empty" caption: a group with
@@ -334,7 +363,12 @@ function FilterGroup({ title, children }: { title: string; children: ReactNode }
           'focus-visible:ring-offset-[var(--surface-1)]',
         )}
       >
-        <span className="text-caption font-medium uppercase tracking-wide text-fg-tertiary">{title}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-caption font-medium uppercase tracking-wide text-fg-tertiary">
+          {title}
+          {badge > 0 && (
+            <span className="rounded-full bg-accent-soft px-1.5 py-px text-caption text-accent-on-soft">{badge}</span>
+          )}
+        </span>
         <ChevronDown
           className={cn(
             'size-3.5 shrink-0 text-fg-tertiary transition-transform duration-fast',
