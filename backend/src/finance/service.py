@@ -192,6 +192,151 @@ async def _transfer_category(session: AsyncSession, user_id) -> CategoryModel:
     return created
 
 
+#: The standard tree node every transfer fee lands in: «Финансовые расходы → Сборы, комиссии»
+TRANSFER_FEE_ROOT = "Финансовые расходы"
+TRANSFER_FEE_LEAF = "Сборы, комиссии"
+
+
+async def _transfer_fee_category(session: AsyncSession, user_id) -> CategoryModel:
+    """The «Сборы, комиссии» subcategory, created on first use if the user removed it."""
+    leaf = (
+        (
+            await session.execute(
+                select(CategoryModel)
+                .where(
+                    CategoryModel.user_id == user_id,
+                    CategoryModel.name == TRANSFER_FEE_LEAF,
+                    CategoryModel.type == CategoryType.EXPENSE,
+                )
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if leaf is not None:
+        return leaf
+    root = (
+        (
+            await session.execute(
+                select(CategoryModel)
+                .where(
+                    CategoryModel.user_id == user_id,
+                    CategoryModel.name == TRANSFER_FEE_ROOT,
+                    CategoryModel.parent_id.is_(None),
+                    CategoryModel.type == CategoryType.EXPENSE,
+                )
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if root is None:
+        root = await CategoryDAO.create(
+            session,
+            {
+                "name": TRANSFER_FEE_ROOT,
+                "type": CategoryType.EXPENSE,
+                "parent_id": None,
+                "icon": "landmark",
+                "color": "#5b8fd6",
+                "user_id": user_id,
+            },
+        )
+    created = await CategoryDAO.create(
+        session,
+        {
+            "name": TRANSFER_FEE_LEAF,
+            "type": CategoryType.EXPENSE,
+            "parent_id": root.id,
+            "icon": "percent",
+            "color": "#5b8fd6",
+            "user_id": user_id,
+        },
+    )
+    if created is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Fee category creation conflict")
+    await _invalidate_categories()
+    return created
+
+
+async def _find_transfer_fee(session: AsyncSession, transfer_id: int) -> Optional[TransactionModel]:
+    """The expense record holding this transfer's fee (at most one)."""
+    return (
+        (
+            await session.execute(
+                select(TransactionModel).where(TransactionModel.fee_for_transaction_id == transfer_id).limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+
+
+async def _write_transfer_fee(
+    session: AsyncSession,
+    user_id,
+    *,
+    transfer_id: int,
+    amount: float,
+    account: AccountModel,
+    currency_code: str,
+    moment: datetime,
+    currency_rate: float,
+) -> None:
+    """Files the fee as a regular expense: it shows in lists and in the reports."""
+    fee_category = await _transfer_fee_category(session, user_id)
+    fee = await TransactionDAO.create(
+        session,
+        {
+            "account_id": account.id,
+            "category_id": fee_category.id,
+            "amount": round(float(amount), 2),
+            "currency_id": currency_code,
+            "type": TransactionType.EXPENSE,
+            "date": moment,
+            "note": None,
+            "is_subscription": False,
+            "is_excluded": False,
+            "fee_for_transaction_id": transfer_id,
+        },
+    )
+    if fee is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Transfer fee creation conflict")
+    account.balance = round(
+        account.balance
+        + _converted_delta(
+            fee.type,
+            fee.amount,
+            currency_rate,
+            await _effective_currency_rate(session, user_id, account.currency_id),
+        ),
+        2,
+    )
+
+
+async def _drop_transfer_fee(session: AsyncSession, user_id, transfer: TransactionModel) -> None:
+    """Deletes a transfer's fee record and returns its money to the account."""
+    fee = await _find_transfer_fee(session, transfer.id)
+    if fee is None:
+        transfer.transfer_fee = None
+        return
+    fee_account = await session.get(AccountModel, fee.account_id)
+    fee_account.balance = round(
+        fee_account.balance
+        - _converted_delta(
+            fee.type,
+            fee.amount,
+            await _effective_currency_rate(session, user_id, fee.currency_id),
+            await _effective_currency_rate(session, user_id, fee_account.currency_id),
+        ),
+        2,
+    )
+    transfer.transfer_fee = None
+    await TransactionDAO.delete(session, TransactionModel.id == fee.id)
+
+
 async def _resolve_transfer_account(
     session: AsyncSession,
     user_id,
@@ -1124,7 +1269,10 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
             found = {transaction.id: transaction for transaction in transactions}
             missing = [identifier for identifier in ids if identifier not in found]
 
+            removed = set()
             for transaction in transactions:
+                if transaction.id in removed:
+                    continue  # the fee of a selected transfer goes with it
                 account = transaction.account
                 transaction_rate = await _effective_currency_rate(session, user_id, transaction.currency_id)
                 account_rate = await _effective_currency_rate(session, user_id, account.currency_id)
@@ -1153,6 +1301,20 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                         ),
                         2,
                     )
+                if transaction.type == TransactionType.TRANSFER:
+                    fee = await _find_transfer_fee(session, transaction.id)
+                    if fee is not None:
+                        removed.add(fee.id)
+                        if fee.id in ids:
+                            # Selected by the user as well: the loop skips it below,
+                            # but it is gone, so the count must include it.
+                            deleted += 1
+                    await _drop_transfer_fee(session, user_id, transaction)
+                elif transaction.fee_for_transaction_id is not None:
+                    # The fee went away on its own: the transfer stops claiming one
+                    parent = await session.get(TransactionModel, transaction.fee_for_transaction_id)
+                    if parent is not None:
+                        parent.transfer_fee = None
                 await cls.dao.delete(session, TransactionModel.id == transaction.id)
                 deleted += 1
             await session.commit()
@@ -1220,6 +1382,11 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                 # Same currency: the credited amount is the debited one, no
                 # second figure to store.
                 payload["transfer_amount"] = None
+            # A fee only exists on a transfer, and only when it is actually charged
+            requested_fee = payload.get("transfer_fee")
+            payload["transfer_fee"] = None
+            if transfer_account is not None and requested_fee and float(requested_fee) > 0:
+                payload["transfer_fee"] = round(float(requested_fee), 2)
             transaction = await cls.dao.create(session, payload)
             if transaction is None:
                 raise HTTPException(
@@ -1252,6 +1419,17 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                     ),
                     2,
                 )
+            if payload["transfer_fee"]:
+                await _write_transfer_fee(
+                    session,
+                    user_id,
+                    transfer_id=transaction.id,
+                    amount=payload["transfer_fee"],
+                    account=account,
+                    currency_code=currency.code,
+                    moment=payload["date"],
+                    currency_rate=transaction_rate,
+                )
             await session.commit()
             created = await cls.dao.find_one_by_user(session, transaction.id, user_id)
         await _invalidate_analytics()
@@ -1272,6 +1450,9 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                 raise _not_found("Transaction not found")
 
             update_data = schema.model_dump(exclude_unset=True)
+            # The fee lives in its own record: presence means the client edited it
+            fee_provided = "transfer_fee" in update_data
+            new_fee = update_data.pop("transfer_fee", None)
             tag_ids = update_data.pop("tag_ids", None)
             if tag_ids is not None:
                 await ensure_tags_owned(session, tag_ids, user_id)
@@ -1363,6 +1544,28 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
             for field, value in update_data.items():
                 setattr(transaction, field, value)
 
+            if new_type == TransactionType.TRANSFER:
+                if fee_provided:
+                    # Rebuild instead of patching: the fee follows the account, the
+                    # date and the currency of the transfer it belongs to.
+                    await _drop_transfer_fee(session, user_id, transaction)
+                    wanted_fee = round(float(new_fee), 2) if new_fee and float(new_fee) > 0 else None
+                    transaction.transfer_fee = wanted_fee
+                    if wanted_fee:
+                        await _write_transfer_fee(
+                            session,
+                            user_id,
+                            transfer_id=transaction.id,
+                            amount=wanted_fee,
+                            account=account,
+                            currency_code=new_currency.code,
+                            moment=transaction.date,
+                            currency_rate=new_currency_rate,
+                        )
+            else:
+                # No longer a transfer: the fee record cannot stay behind
+                await _drop_transfer_fee(session, user_id, transaction)
+
             await session.commit()
             updated = await cls.dao.find_one_by_user(session, transaction.id, user_id)
         await _invalidate_analytics()
@@ -1405,6 +1608,14 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                     ),
                     2,
                 )
+            if transaction.type == TransactionType.TRANSFER:
+                # The fee is its own record: it goes with the transfer
+                await _drop_transfer_fee(session, user_id, transaction)
+            elif transaction.fee_for_transaction_id is not None:
+                # The fee went away on its own: the transfer stops claiming one
+                parent = await session.get(TransactionModel, transaction.fee_for_transaction_id)
+                if parent is not None:
+                    parent.transfer_fee = None
             await cls.dao.delete(session, TransactionModel.id == transaction.id)
             await session.commit()
         await _invalidate_analytics()

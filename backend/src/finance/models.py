@@ -129,6 +129,16 @@ class TransactionModel(Base):
     #: transfers only. Empty means "convert at the rates", which is what the
     #: source-only transfers created before this column did.
     transfer_amount: Mapped[Optional[float]] = mapped_column(sa.Float, nullable=True)
+    #: Bank fee paid for the transfer itself, mirrored from the separate expense
+    #: record it produced (that record carries fee_for_transaction_id).
+    transfer_fee: Mapped[Optional[float]] = mapped_column(sa.Float, nullable=True)
+    #: Set on the expense record that holds a transfer's fee, pointing at the transfer
+    fee_for_transaction_id: Mapped[Optional[int]] = mapped_column(
+        sa.Integer,
+        sa.ForeignKey("transactions.id", ondelete="CASCADE"),
+        index=True,
+        nullable=True,
+    )
     amount: Mapped[float] = mapped_column(sa.Float, nullable=False)
     currency_id: Mapped[str] = mapped_column(sa.String(3), sa.ForeignKey("currencies.code"), index=True, nullable=False)
     type: Mapped[TransactionType] = mapped_column(

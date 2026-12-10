@@ -469,6 +469,8 @@ export const ru = {
   'recordForm.transferAmountFrom': 'Списывается со счёта',
   'recordForm.transferAmountTo': 'Поступает на счёт',
   'recordForm.transferAmountAuto': 'Оставьте пустым — посчитаем по курсу',
+  'recordForm.transferFee': 'Комиссия',
+  'recordForm.transferFeeHint': 'Необязательно: спишется отдельной записью в «Сборы, комиссии»',
   'recordForm.templatePlaceholder': 'Выберите шаблон',
 
   // --------------------------- состояния и ошибки --------------------------

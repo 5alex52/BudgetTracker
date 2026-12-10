@@ -157,6 +157,9 @@ class TransactionBase(BaseModel):
     #: How much arrives at the destination account, in its currency. Only for
     #: cross-currency transfers; empty means "convert at the personal rates".
     transfer_amount: Optional[float] = Field(None, gt=0)
+    #: Bank fee for the transfer itself (only for type=transfer). The service writes
+    #: it as a separate expense record and mirrors the figure here.
+    transfer_fee: Optional[float] = Field(None, ge=0)
     amount: float = Field(..., gt=0)
     currency_id: str = Field(..., min_length=3, max_length=3)
     type: TransactionType
@@ -181,6 +184,8 @@ class TransactionUpdate(BaseModel):
     category_id: Optional[int] = None
     transfer_account_id: Optional[int] = None
     transfer_amount: Optional[float] = Field(None, gt=0)
+    #: Present means "the client edited the fee": 0 removes the fee record
+    transfer_fee: Optional[float] = Field(None, ge=0)
     amount: Optional[float] = Field(None, gt=0)
     currency_id: Optional[str] = Field(None, min_length=3, max_length=3)
     type: Optional[TransactionType] = None

@@ -206,6 +206,8 @@ export interface TransactionDto {
   transfer_account_id: number | null
   /** Amount credited to the destination in its currency (cross-currency transfer) */
   transfer_amount?: number | null
+  /** Bank fee for the transfer itself (type=transfer only) */
+  transfer_fee?: number | null
   amount: number
   currency_id: string
   type: TransactionTypeValue
@@ -236,6 +238,8 @@ export interface TransactionCreate {
   transfer_account_id?: number | null
   /** Amount arriving at the destination, in its currency; empty = convert by rates */
   transfer_amount?: number | null
+  /** Fee charged for the transfer: the server files it as a separate expense (0 removes it) */
+  transfer_fee?: number | null
   amount: number
   currency_id: string
   type: TransactionTypeValue

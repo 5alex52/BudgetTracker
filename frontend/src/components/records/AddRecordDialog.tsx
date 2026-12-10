@@ -90,6 +90,7 @@ export function AddRecordDialog({
   const [accountId, setAccountId] = useState('')
   const [toAccountId, setToAccountId] = useState('')
   const [toAmount, setToAmount] = useState('')
+  const [fee, setFee] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [note, setNote] = useState('')
   const [date, setDate] = useState(() => toLocalDateISO(new Date()))
@@ -154,6 +155,7 @@ export function AddRecordDialog({
       setAccountId(record.accountId)
       setToAccountId(record.transferAccountId ?? '')
       setToAmount(record.transferAmount != null ? String(record.transferAmount).replace('.', ',') : '')
+      setFee(record.transferFee != null ? String(record.transferFee).replace('.', ',') : '')
       setCategoryId(String(record.categoryId))
       setNote(record.note ?? '')
       setDate(record.date)
@@ -169,6 +171,7 @@ export function AddRecordDialog({
     setAccountId(formAccounts[0]?.id ?? '')
     setToAccountId('')
     setToAmount('')
+    setFee('')
     setCategoryId('')
     setNote('')
     setDate(toLocalDateISO(new Date()))
@@ -204,6 +207,10 @@ export function AddRecordDialog({
   const crossCurrency = Boolean(isTransfer && toAccount && toAccount.currency !== currency)
   const toAmountValue = toAmount.trim() ? parseAmount(toAmount) : null
   const toAmountInvalid = touched && toAmount.trim() !== '' && toAmountValue === null
+  /* Optional: what the bank took for the transfer itself. It is not part of the
+     transferred amount — the server writes it as a separate expense. */
+  const feeValue = fee.trim() ? parseAmount(fee) : null
+  const feeInvalid = touched && fee.trim() !== '' && feeValue === null
   const categoryInvalid = touched && !isTransfer && !categoryId
 
   const accent =
@@ -237,7 +244,12 @@ export function AddRecordDialog({
   const submit = async () => {
     setTouched(true)
     if (amountValue === null || !accountId) return
-    if (isTransfer ? !toAccountId || toAccountId === accountId || toAmountInvalid : !categoryId) return
+    if (
+      isTransfer
+        ? !toAccountId || toAccountId === accountId || toAmountInvalid || feeInvalid
+        : !categoryId
+    )
+      return
     setPending(true)
     try {
       const payload = {
@@ -247,6 +259,8 @@ export function AddRecordDialog({
               transfer_account_id: Number(toAccountId),
               // null = convert at the personal rates
               transfer_amount: crossCurrency ? toAmountValue : undefined,
+              // 0 clears a fee the transfer used to have
+              transfer_fee: feeValue ?? 0,
             }
           : { category_id: Number(categoryId) }),
         amount: amountValue,
@@ -417,6 +431,23 @@ export function AddRecordDialog({
                   placeholder="0,00"
                   invalid={toAmountInvalid}
                   className={accent.text}
+                />
+              </Field>
+            )}
+
+            {isTransfer && (
+              <Field
+                label={`${t('recordForm.transferFee')} (${currency})`}
+                hint={t('recordForm.transferFeeHint')}
+                error={feeInvalid ? t('recordForm.amountInvalid') : undefined}
+              >
+                <Input
+                  value={fee}
+                  onChange={(event) => setFee(event.target.value)}
+                  onBlur={() => setTouched(true)}
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  invalid={feeInvalid}
                 />
               </Field>
             )}

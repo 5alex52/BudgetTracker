@@ -253,6 +253,15 @@ Fetched BYN quotes are converted through the dollar row; a currency the source s
 Each refreshed row records `rate_source` ("myfin.by") and `rate_updated_at`, which the currencies screen
 shows under the table. A manual rate edit clears both, and personal rates never credit the source.
 
+### Transfer Fees
+
+A transfer can carry an optional `transfer_fee`. The service does not fold it into the transferred amount:
+it writes a **separate expense record** on the source account under «Финансовые расходы → Сборы, комиссии»
+(created on first use) and mirrors the figure in `transactions.transfer_fee`. That fee record points back via
+`fee_for_transaction_id`, so editing the fee rebuilds it, clearing it removes it, and deleting the transfer takes
+it along — every path rolls back the account balance, because balances are maintained in the service, not by
+cascades. A fee is an ordinary expense: it shows up in lists and reports, while the transfer itself stays excluded.
+
 ### Caching
 
 - **Categories**: Redis, TTL 600 s, invalidated on every category or record change. Key pattern

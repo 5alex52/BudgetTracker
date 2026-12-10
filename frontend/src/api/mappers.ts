@@ -200,6 +200,7 @@ export function toRecordItem(dto: TransactionWithDetailsDto, lookup?: RecordLook
     transferAccountId: dto.transfer_account_id ? String(dto.transfer_account_id) : undefined,
     transferAccount: dto.transfer_account_name ?? undefined,
     transferAmount: dto.transfer_amount ?? undefined,
+    transferFee: dto.transfer_fee ?? undefined,
     amount: signedAmount(dto.type, dto.amount),
     currency: dto.currency_id,
     date,
