@@ -158,6 +158,11 @@ class TransactionModel(Base):
         index=True,
         nullable=True,
     )
+    #: What the subscription itself charges, in its own currency. The record is
+    #: stored in the account currency (so its amount can be edited there), and this
+    #: keeps the original figure readable in the list. Empty when both currencies match.
+    service_sub_amount: Mapped[Optional[float]] = mapped_column(sa.Float, nullable=True)
+    service_sub_currency_id: Mapped[Optional[str]] = mapped_column(sa.String(3), nullable=True)
     created_at: Mapped[datetime] = mapped_column(sa.DateTime, default=func.now())
 
     account: Mapped["AccountModel"] = relationship(

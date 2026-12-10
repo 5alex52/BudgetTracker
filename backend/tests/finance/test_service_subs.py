@@ -12,10 +12,13 @@ from src.finance.models import CategoryModel
 from src.finance.models import ServiceSubRuleModel
 from src.finance.models import ServiceSubscriptionModel
 from src.finance.models import TransactionModel
+from src.finance.schemas import AccountCreate
+from src.finance.schemas import AccountType
 from src.finance.schemas import CategoryType
 from src.finance.schemas import ServiceSubCreate
 from src.finance.schemas import ServiceSubUpdate
 from src.finance.schemas import SubscriptionFrequency
+from src.finance.service import AccountService
 from src.finance.service_subs import ServiceSubService
 from src.finance.service_subs import run_due_rules_once
 from src.finance.utils import calculate_next_payment_date
@@ -165,6 +168,9 @@ async def test_collect_writes_records_and_advances_schedule(user, currencies, ac
         charge_id = row.id
         assert row.note == "Spotify"
         assert row.amount == pytest.approx(10.0)
+        # The account already holds dollars: nothing to mirror
+        assert row.currency_id == "USD"
+        assert row.service_sub_amount is None
         refreshed = await session.get(AccountModel, account.id)
         assert refreshed.balance == pytest.approx(990.0)
         sub = await session.get(ServiceSubscriptionModel, created.id)
@@ -430,3 +436,41 @@ async def test_update_frequency_to_yearly(user, currencies, account, session_mak
             .one()
         )
         assert rule.frequency == SubscriptionFrequency.YEARLY
+
+
+@pytest.mark.asyncio
+async def test_charge_is_written_in_the_account_currency(user, currencies, session_maker):
+    """A USD-priced subscription on a EUR account bills EUR and keeps the USD figure."""
+    euro_account = await AccountService.create_for_user(
+        schema=AccountCreate(name="Euro card", type=AccountType.CASH, currency_id="EUR", balance=100.0),
+        user_id=user.id,
+        session_maker=session_maker,
+    )
+    created = await ServiceSubService.create_for_user(
+        ServiceSubCreate(
+            name="Netflix",
+            price=10.0,
+            currency_id="USD",
+            started_at=datetime.now() - timedelta(days=1),
+            account_id=euro_account.id,
+        ),
+        user.id,
+        session_maker,
+    )
+
+    await ServiceSubService.collect_due(user.id, session_maker)
+
+    async with session_maker() as session:
+        row = (
+            (await session.execute(select(TransactionModel).where(TransactionModel.service_sub_id == created.id)))
+            .scalars()
+            .one()
+        )
+        # The record lives in the account currency, so it can be edited there
+        assert row.currency_id == "EUR"
+        assert row.amount == pytest.approx(9.09)  # 10 USD / 1.1
+        # ... while the subscription's own figure stays readable
+        assert row.service_sub_amount == pytest.approx(10.0)
+        assert row.service_sub_currency_id == "USD"
+        refreshed = await session.get(AccountModel, euro_account.id)
+        assert refreshed.balance == pytest.approx(90.91)

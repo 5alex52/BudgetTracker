@@ -28,6 +28,7 @@ from sqlalchemy.orm import selectinload
 from src.database import get_async_session_maker
 
 from .dependencies import CurrentUser
+from .models import AccountModel
 from .models import CategoryModel
 from .models import ServiceSubRuleModel
 from .models import ServiceSubscriptionModel
@@ -397,6 +398,21 @@ class ServiceSubService:
                     )
                 ).all()
                 charged = {(row.service_sub_id, row.date) for row in rows}
+            # The charge is written in the account currency, so a USD-priced
+            # subscription billed to a RUB account lands as a RUB record.
+            accounts = {}
+            if tracked:
+                accounts = {
+                    account.id: account
+                    for account in (
+                        await session.execute(
+                            select(AccountModel).where(AccountModel.id.in_([sub.account_id for sub in tracked]))
+                        )
+                    )
+                    .scalars()
+                    .all()
+                }
+            base_code, base_rate, rates = await _rates(session, user_id)
         billed = {sub_id for sub_id, _ in charged}
         created = 0
         for sub in tracked:
@@ -411,12 +427,28 @@ class ServiceSubService:
                 continue
             while charge_date <= now:
                 if (sub.id, charge_date) not in charged:
+                    price = float(sub.price)
+                    account = accounts.get(sub.account_id)
+                    billed_in = account.currency_id if account is not None else sub.currency_id
+                    amount = price
+                    original_amount = None
+                    if billed_in != sub.currency_id:
+                        # The record lives in the account currency (and can be edited
+                        # there); the subscription's own figure is kept for the list.
+                        amount = convert_amount(
+                            price,
+                            rates.get(sub.currency_id, base_rate),
+                            rates.get(billed_in, base_rate),
+                        )
+                        original_amount = price
                     await TransactionService.create_for_user(
                         schema=TransactionCreate(
                             account_id=sub.account_id,
                             category_id=sub.category_id,
-                            amount=float(sub.price),
-                            currency_id=sub.currency_id,
+                            amount=max(round(amount, 2), 0.01),
+                            currency_id=billed_in,
+                            service_sub_amount=original_amount,
+                            service_sub_currency_id=sub.currency_id if original_amount is not None else None,
                             type=TransactionType.EXPENSE,
                             date=charge_date,
                             note=sub.name,

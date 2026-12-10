@@ -169,6 +169,10 @@ class TransactionBase(BaseModel):
     receipt_url: Optional[str] = Field(None, max_length=255)
     #: Set for records created by a service subscription's auto rule
     service_sub_id: Optional[int] = None
+    #: What the subscription charges in its own currency; the record itself is in the
+    #: account currency. Set by the billing, shown next to the amount in the list.
+    service_sub_amount: Optional[float] = None
+    service_sub_currency_id: Optional[str] = None
     #: Tags to attach to the record
     tag_ids: List[int] = Field(default_factory=list)
 
@@ -214,6 +218,8 @@ class TransactionWithDetails(TransactionResponse):
     currency_symbol: str
     #: Name of the transfer destination account
     transfer_account_name: Optional[str] = None
+    #: Currency of the destination account: the received amount is expressed in it
+    transfer_currency_id: Optional[str] = None
 
     @classmethod
     def from_model(cls, transaction: Any) -> "TransactionWithDetails":
@@ -232,6 +238,9 @@ class TransactionWithDetails(TransactionResponse):
             currency_symbol=transaction.currency.symbol,
             transfer_account_name=(
                 transaction.transfer_account.name if transaction.transfer_account is not None else None
+            ),
+            transfer_currency_id=(
+                transaction.transfer_account.currency_id if transaction.transfer_account is not None else None
             ),
         )
 
