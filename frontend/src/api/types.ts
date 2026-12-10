@@ -41,7 +41,8 @@ export interface UserProfileUpdate {
   base_currency?: string
   locale?: string
   theme?: string
-  default_period?: 'day' | 'week' | 'month'
+  /** A period preset from PeriodPicker ("last30Days", "thisMonth", …) */
+  default_period?: string
   reminder_days_before?: number
 }
 

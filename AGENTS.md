@@ -55,6 +55,9 @@ Shared infrastructure lives next to the domains: `src/cache.py` (Redis), `src/vi
 
 - **Isolation by ownership**: all financial data filtered by `user_id` — cross-user access returns 404
 - **Base currency normalization**: all analytics calculated in the user's base currency with personal exchange rates
+- **Base period**: `users.default_period` stores a PeriodPicker preset ("thisMonth", "last30Days", …; see
+  `users.schemas.DEFAULT_PERIODS` and `PERIOD_PRESETS` on the frontend). Overview and Analytics open with it;
+  the URL `period` param on the analytics page overrides it, so a bare report link keeps the reader's own window
 - **Cache strategy**: analytics aggregates cached for 60 s; category tree cached for 600 s with scope invalidation on writes
 - **Fully free**: no paid tiers or limits, every feature is available to every user
 - **JWT in httpOnly cookies**: no localStorage tokens; access token lives 15 minutes, refresh token 30 days

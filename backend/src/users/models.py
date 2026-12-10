@@ -47,8 +47,9 @@ class UserModel(Base):
     telegram_link_code: Mapped[Optional[str]] = mapped_column(sa.String(16), index=True, unique=True, nullable=True)
     #: UI theme: system | light | dark
     theme: Mapped[str] = mapped_column(sa.String(16), default="system", nullable=True)
-    #: Base reporting period: day | week | month — this is what "Overview" and "Analytics" open with
-    default_period: Mapped[str] = mapped_column(sa.String(8), default="month", nullable=True)
+    #: Base reporting period — a picker preset ("thisMonth", "last30Days", …); this is
+    #: what "Overview" and "Analytics" open with. See users.schemas.DEFAULT_PERIODS.
+    default_period: Mapped[str] = mapped_column(sa.String(24), default="thisMonth", nullable=True)
     photo: Mapped[str] = mapped_column(sa.String, nullable=True)
     git_username: Mapped[str] = mapped_column(sa.String, nullable=True)
     accounts: Mapped[List["AccountModel"]] = relationship("AccountModel", back_populates="user")

@@ -142,6 +142,15 @@ export function presetRange(preset: PeriodPresetKey, now: Date = new Date()): Da
  */
 export const DEFAULT_UNCONTROLLED_PERIOD: PeriodPresetKey = 'last90Days'
 
+/** A value from storage or the API may be anything: only the presets mean a period. */
+export function isPeriodPreset(value: unknown): value is PeriodPreset {
+  return (
+    typeof value === 'string' &&
+    value !== 'custom' &&
+    (PERIOD_PRESETS as readonly string[]).includes(value)
+  )
+}
+
 /**
  * Period picker: preset list + a date-range calendar, with optional month arrows.
  *
@@ -166,6 +175,8 @@ export interface PeriodPickerProps {
   onPresetChange?: (preset: PeriodPresetKey) => void
   /** Month the calendar opens on (current by default) */
   defaultMonth?: Date
+  /** The preset an uncontrolled picker opens with (the user's base period) */
+  defaultPreset?: PeriodPresetKey
   className?: string
 }
 
@@ -178,6 +189,7 @@ export function PeriodPicker({
   preset,
   onPresetChange,
   defaultMonth,
+  defaultPreset = DEFAULT_UNCONTROLLED_PERIOD,
   className,
 }: PeriodPickerProps) {
   const { t, locale } = useI18n()
@@ -186,7 +198,7 @@ export function PeriodPicker({
   const [draft, setDraft] = useState<DateRange | undefined>(range)
   /** The preset of an uncontrolled picker (dashboard); `custom` until one is picked. */
   const [ownPreset, setOwnPreset] = useState<PeriodPresetKey>(() =>
-    preset === undefined && onRangeChange ? DEFAULT_UNCONTROLLED_PERIOD : 'custom',
+    preset === undefined && onRangeChange ? defaultPreset : 'custom',
   )
   const active = preset ?? ownPreset
 
@@ -196,8 +208,8 @@ export function PeriodPicker({
   useEffect(() => {
     if (preset !== undefined || reportedDefault.current) return
     reportedDefault.current = true
-    onRangeChange?.(presetRange(DEFAULT_UNCONTROLLED_PERIOD))
-  }, [preset, onRangeChange])
+    onRangeChange?.(presetRange(defaultPreset))
+  }, [preset, onRangeChange, defaultPreset])
 
   /* The parent cleared the range (month arrows): the preset no longer describes
      what is shown, so the label falls back to the parent's own period text.

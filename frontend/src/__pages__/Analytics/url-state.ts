@@ -11,6 +11,7 @@ import type { DateRange } from 'react-day-picker'
 import {
   PERIOD_PRESETS,
   presetRange,
+  type PeriodPreset,
   type PeriodPresetKey,
 } from '@/components/data/PeriodPicker'
 import { toLocalDateISO } from '@/__shared__/utils/format'
@@ -27,15 +28,20 @@ export const ANALYTICS_TABS: readonly AnalyticsTab[] = ['report', 'balance', 'ca
  * the last 30 days is a report. The default stays out of the URL, so a link
  * without `period` and an explicit `?period=last30Days` are the same thing.
  */
-export const DEFAULT_PERIOD: PeriodPresetKey = 'last30Days'
+export const DEFAULT_PERIOD: PeriodPreset = 'last30Days'
 
 export function parseTab(value: string | null): AnalyticsTab {
   return ANALYTICS_TABS.find((tab) => tab === value) ?? 'report'
 }
 
-export function parsePeriod(value: string | null): PeriodPresetKey {
+/**
+ * The period the page opens with: the URL wins, then the user's base period from
+ * Settings, then the app-wide default. The base period stays out of the URL, so a
+ * bare link opens with whatever the reader chose in Settings.
+ */
+export function parsePeriod(value: string | null, fallback: PeriodPreset = DEFAULT_PERIOD): PeriodPresetKey {
   if (value === 'custom') return 'custom'
-  return PERIOD_PRESETS.find((preset) => preset === value) ?? DEFAULT_PERIOD
+  return PERIOD_PRESETS.find((preset) => preset === value) ?? fallback
 }
 
 /** `2026-12-03` → local midnight of that day. Anything else → undefined. */

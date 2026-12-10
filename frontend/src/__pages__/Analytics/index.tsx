@@ -31,13 +31,20 @@ import {
   toBarSegments,
 } from '@/api/mappers'
 import { useApiQuery } from '@/hooks/useApi'
+import { useAuthStore } from '@/store/auth'
 import { useFinanceStore } from '@/store/finance'
 import { AppShell } from '@/components/layout/AppShell'
 import { Amount, TrendBadge } from '@/components/data/Amount'
 import { Card, CardHeader } from '@/components/ui/card'
 import { SegmentedControl } from '@/components/ui/toggles'
 import { Button } from '@/components/ui/button'
-import { PeriodPicker, PERIOD_PRESET_LABELS, type PeriodPresetKey } from '@/components/data/PeriodPicker'
+import {
+  PERIOD_PRESET_LABELS,
+  PeriodPicker,
+  isPeriodPreset,
+  type PeriodPreset,
+  type PeriodPresetKey,
+} from '@/components/data/PeriodPicker'
 import { readableOnTint } from '@/__shared__/utils/contrast'
 import { useTheme } from '@/hooks/useTheme'
 import {
@@ -285,7 +292,10 @@ export function AnalyticsPage() {
   /* ------------------------------- URL state ------------------------------- */
 
   const tab = parseTab(searchParams.get('tab'))
-  const preset = parsePeriod(searchParams.get('period'))
+  /* The base period from Settings is the page's default; the URL overrides it. */
+  const savedPeriod = useAuthStore((state) => state.user?.default_period)
+  const basePreset: PeriodPreset = isPeriodPreset(savedPeriod) ? savedPeriod : DEFAULT_PERIOD
+  const preset = parsePeriod(searchParams.get('period'), basePreset)
   const customFrom = useMemo(() => parseDate(searchParams.get('from')), [searchParams])
   const customTo = useMemo(() => parseDate(searchParams.get('to')), [searchParams])
 
@@ -334,7 +344,7 @@ export function AnalyticsPage() {
     if (next === 'custom') return
     rangeFromPreset.current = true
     setReportOffset(0)
-    patchParams({ period: next === DEFAULT_PERIOD ? null : next, from: null, to: null })
+    patchParams({ period: next === basePreset ? null : next, from: null, to: null })
   }
 
   const changeRange = (next: DateRange | undefined) => {

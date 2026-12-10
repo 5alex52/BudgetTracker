@@ -174,3 +174,23 @@ async def test_delete_me_removes_user_and_data(verified_user_client, user_info, 
         headers=BROWSER_HEADERS,
     )
     assert login.status_code in {401, 403, 404}
+
+
+@pytest.mark.asyncio
+async def test_default_period_accepts_every_picker_preset(verified_user_client):
+    """The setting is a period preset ("last30Days"), not just day/week/month."""
+    async_client, _, _ = verified_user_client
+
+    response = await async_client.patch("/api/users/me", json={"default_period": "last30Days"})
+
+    assert response.status_code == 200
+    assert response.json()["default_period"] == "last30Days"
+
+
+@pytest.mark.asyncio
+async def test_default_period_rejects_an_unknown_preset(verified_user_client):
+    async_client, _, _ = verified_user_client
+
+    response = await async_client.patch("/api/users/me", json={"default_period": "fortnight"})
+
+    assert response.status_code == 422

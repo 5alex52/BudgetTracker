@@ -5,6 +5,12 @@ import { ApiError, usersApi } from '@/api'
 import type { TelegramLinkDto } from '@/api/types'
 import { useAuthStore } from '@/store/auth'
 import { useFinanceStore } from '@/store/finance'
+import {
+  PERIOD_PRESETS,
+  PERIOD_PRESET_LABELS,
+  isPeriodPreset,
+  type PeriodPreset,
+} from '@/components/data/PeriodPicker'
 import { SettingsLayout } from '@/components/settings/SettingsLayout'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -34,7 +40,7 @@ export function SettingsPage() {
   const [lastname, setLastname] = useState('')
   const [email, setEmail] = useState('')
   const [currency, setCurrency] = useState(baseCurrency)
-  const [period, setPeriod] = useState<'day' | 'week' | 'month'>('month')
+  const [period, setPeriod] = useState<PeriodPreset>('thisMonth')
   const [pending, setPending] = useState(false)
   const [remind, setRemind] = useState<'0' | '1' | '2'>('1')
   const [pushOn, setPushOn] = useState(
@@ -58,7 +64,7 @@ export function SettingsPage() {
 
   useEffect(() => {
     const saved = user?.default_period
-    if (saved === 'day' || saved === 'week' || saved === 'month') setPeriod(saved)
+    if (isPeriodPreset(saved)) setPeriod(saved)
   }, [user])
 
   useEffect(() => {
@@ -113,7 +119,7 @@ export function SettingsPage() {
   }
 
   /* The base period is also saved immediately: Overview and Analytics depend on it */
-  const changePeriod = async (next: 'day' | 'week' | 'month') => {
+  const changePeriod = async (next: PeriodPreset) => {
     if (next === period) return
     setPeriod(next)
     try {
@@ -299,12 +305,13 @@ export function SettingsPage() {
                 <FilterSelect
                   ariaLabel={t('settings.defaultPeriod')}
                   value={period}
-                  onValueChange={(value) => void changePeriod(value as 'day' | 'week' | 'month')}
-                  options={[
-                    { value: 'day', label: t('settings.periodDay') },
-                    { value: 'week', label: t('settings.periodWeek') },
-                    { value: 'month', label: t('settings.periodMonth') },
-                  ]}
+                  onValueChange={(value) => void changePeriod(value as PeriodPreset)}
+                  // The same presets the period picker offers: what is chosen here is
+                  // the window Overview and Analytics open with.
+                  options={PERIOD_PRESETS.map((preset) => ({
+                    value: preset,
+                    label: t(PERIOD_PRESET_LABELS[preset]),
+                  }))}
                 />
               </div>
             </SettingRow>

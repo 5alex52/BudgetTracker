@@ -16,7 +16,12 @@ import { AppShell } from '@/components/layout/AppShell'
 import { accountHeroId, AccountCard } from '@/components/data/AccountCard'
 import { QueryError } from '@/components/data/QueryError'
 import { useRecordDialog } from '@/components/records/RecordDialogContext'
-import { DEFAULT_UNCONTROLLED_PERIOD, PeriodPicker, presetRange } from '@/components/data/PeriodPicker'
+import {
+  PeriodPicker,
+  isPeriodPreset,
+  presetRange,
+  type PeriodPreset,
+} from '@/components/data/PeriodPicker'
 import { Amount, TrendBadge } from '@/components/data/Amount'
 import { Card, CardHeader } from '@/components/ui/card'
 import { EmptyState, SkeletonBlock, SkeletonRows } from '@/components/ui/empty-state'
@@ -111,11 +116,13 @@ export function DashboardPage() {
   const accounts = useFinanceStore((state) => state.accounts)
   const baseCurrency = useFinanceStore((state) => state.baseCurrency)
 
-  /* Period: the same default the picker reports, but resolved before the first
-     render. Starting from `undefined` requests the settings period first and
-     replaces it a frame later — a month of zeros on a freshly started month. */
+  /* Base period from Settings — it *is* what Overview opens with. Resolved before
+     the first render: starting from `undefined` would request the fallback first
+     and replace it a frame later. */
+  const savedPeriod = useAuthStore((state) => state.user?.default_period)
+  const basePreset: PeriodPreset = isPeriodPreset(savedPeriod) ? savedPeriod : 'thisMonth'
   const [range, setRange] = useState<import('react-day-picker').DateRange | undefined>(() =>
-    presetRange(DEFAULT_UNCONTROLLED_PERIOD),
+    presetRange(basePreset),
   )
   const [monthOffset, setMonthOffset] = useState(0)
   const [accountDialogOpen, setAccountDialogOpen] = useState(false)
@@ -123,10 +130,9 @@ export function DashboardPage() {
   /** Which KPIs to show: the Customize menu really toggles the tiles */
   const [hiddenKpi, setHiddenKpi] = useState<Array<'balance' | 'cashflow' | 'expenses'>>([])
 
-  /* Base period from settings: day, week or month */
-  const savedPeriod = useAuthStore((state) => state.user?.default_period)
+  /* The arrows shift by one unit of the base period: the day, the week, or a month */
   const period: 'day' | 'week' | 'month' =
-    savedPeriod === 'day' || savedPeriod === 'week' ? savedPeriod : 'month'
+    basePreset === 'today' ? 'day' : basePreset === 'thisWeek' || basePreset === 'lastWeek' ? 'week' : 'month'
 
   const bounds = periodBounds(period, monthOffset)
   const startDate = range?.from ? toLocalDateISO(range.from) : bounds.start
@@ -350,6 +356,7 @@ export function DashboardPage() {
                 label={range ? rangeLabel : defaultLabel}
                 range={range}
                 onRangeChange={setRange}
+                defaultPreset={basePreset}
                 defaultMonth={bounds.month}
                 onPrev={() => {
                   setRange(undefined)

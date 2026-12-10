@@ -7,6 +7,22 @@ from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import field_validator
 
+#: Reporting periods the app offers — must match PERIOD_PRESETS on the frontend.
+#: "Overview" and "Analytics" open with the chosen one.
+DEFAULT_PERIODS = (
+    "today",
+    "thisWeek",
+    "lastWeek",
+    "last7Days",
+    "last14Days",
+    "last30Days",
+    "last90Days",
+    "thisMonth",
+    "lastMonth",
+    "last3Months",
+    "thisYear",
+)
+
 
 class UserBase(BaseModel):
     firstname: Optional[str] = Field(None)
@@ -22,7 +38,7 @@ class UserBase(BaseModel):
     base_currency: Optional[str] = Field("BYN")
     locale: Optional[str] = Field("ru")
     theme: Optional[str] = Field("system")
-    default_period: Optional[str] = Field("month")
+    default_period: Optional[str] = Field("thisMonth")
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -58,7 +74,7 @@ class UserProfileUpdate(BaseModel):
     #: How many days before a subscription charge the reminder is sent: 0 = same day, 1 (default) = day before, 2 = two days before
     reminder_days_before: Optional[int] = Field(None, ge=0, le=2)
     theme: Optional[str] = Field(None, max_length=16)
-    default_period: Optional[str] = Field(None, max_length=8)
+    default_period: Optional[str] = Field(None, max_length=24)
 
     @field_validator("email")
     @classmethod
@@ -77,8 +93,8 @@ class UserProfileUpdate(BaseModel):
     @field_validator("default_period")
     @classmethod
     def _check_default_period(cls, value: Optional[str]) -> Optional[str]:
-        if value is not None and value not in {"day", "week", "month"}:
-            raise ValueError("default_period must be one of: day, week, month")
+        if value is not None and value not in DEFAULT_PERIODS:
+            raise ValueError(f"default_period must be one of: {', '.join(DEFAULT_PERIODS)}")
         return value
 
 
