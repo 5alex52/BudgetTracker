@@ -1039,16 +1039,24 @@ interface ArcShape {
    path that svg refuses. Constants also mean a missing field can never throw. */
 const arc = d3Arc<ArcShape>().padAngle(0)
 
+/** Degrees with 0 at three o'clock (the ring's own layout) → d3 radians from twelve. */
+const RAD = Math.PI / 180
+const toD3Angle = (degrees: number) => (degrees + 90) * RAD
+
 /** The svg path of one segment, from the numbers the tween holds right now. */
 function slicePath(shape: ArcShape): string {
   const { startAngle, endAngle, innerRadius, outerRadius } = shape
   if (![startAngle, endAngle, innerRadius, outerRadius].every((value) => Number.isFinite(value))) return ''
+  /* d3-shape measures arcs in radians from twelve o'clock; the chart keeps its
+     own angles in degrees from three o'clock. Without the conversion every
+     segment is drawn as if its sweep were hundreds of degrees, so the ring
+     collapses into one nearly full circle painted in the last colour. */
   return (
     arc
       .innerRadius(innerRadius)
       .outerRadius(Math.max(outerRadius, 0))({
-      startAngle,
-      endAngle,
+      startAngle: toD3Angle(startAngle),
+      endAngle: toD3Angle(endAngle),
       innerRadius,
       outerRadius,
       padAngle: 0,
