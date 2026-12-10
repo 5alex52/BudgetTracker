@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { EyeOff, Plus, Trash2 } from 'lucide-react'
+import { Eye, EyeOff, Plus, Trash2 } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { cn } from '@/__shared__/utils/cn'
 import type { Category } from '@/__shared__/types/models'
@@ -124,6 +124,7 @@ export function SettingsCategoriesPage() {
   const [draft, setDraft] = useState<Category | null>(null)
   const [creating, setCreating] = useState(false)
   const [pending, setPending] = useState(false)
+  const [togglingId, setTogglingId] = useState<number | null>(null)
 
   /* The tree arrives asynchronously: keep the selection valid on first load */
   useEffect(() => {
@@ -209,6 +210,51 @@ export function SettingsCategoriesPage() {
     }
   }
 
+  /**
+   * Flip "hidden from picker" straight from the list: the eye is always on the
+   * row, so hiding no longer means opening the edit dialog first. The crossed
+   * eye keeps its meaning — the category is out of the record form and templates.
+   */
+  const toggleHidden = async (category: Category) => {
+    if (togglingId !== null) return
+    setTogglingId(category.id)
+    try {
+      await updateCategory(category.id, { is_hidden: !category.hidden })
+    } catch (caught) {
+      toast({
+        title: t('common.error'),
+        description: caught instanceof ApiError ? caught.detail : String(caught),
+        tone: 'error',
+      })
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
+  /** The always-present eye button: quiet when visible, struck through when hidden. */
+  const hiddenToggle = (category: Category) => {
+    const hidden = Boolean(category.hidden)
+    const label = hidden ? t('settings.categories.show') : t('settings.categories.hide')
+    return (
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className={cn('shrink-0', hidden ? 'text-fg-secondary' : 'text-fg-tertiary')}
+        aria-pressed={hidden}
+        aria-label={label}
+        title={label}
+        disabled={togglingId !== null}
+        onClick={() => void toggleHidden(category)}
+      >
+        {hidden ? (
+          <EyeOff className="size-4" aria-hidden="true" />
+        ) : (
+          <Eye className="size-4" aria-hidden="true" />
+        )}
+      </Button>
+    )
+  }
+
   return (
     <SettingsLayout
       title={t('settings.categories')}
@@ -235,37 +281,39 @@ export function SettingsCategoriesPage() {
           <ul>
             {parents.map((item) => (
               <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => setActiveParent(item.id)}
-                  aria-pressed={activeParent === item.id}
+                <div
                   className={cn(
-                    'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-label transition-colors duration-fast',
+                    'flex items-center rounded-sm transition-colors duration-fast',
                     activeParent === item.id
-                      ? 'bg-accent/12 font-medium text-accent'
+                      ? 'bg-accent/12 text-accent'
                       : 'text-fg-secondary hover:bg-surface-2 hover:text-fg-primary',
                   )}
                 >
-                  <span
-                    className="grid size-6 shrink-0 place-items-center rounded-pill"
-                    style={{
-                      backgroundColor: `${item.color}22`,
-                      color: readableOnTint(item.color, { dark: isDark, threshold: 3 }),
-                    }}
+                  <button
+                    type="button"
+                    onClick={() => setActiveParent(item.id)}
+                    aria-pressed={activeParent === item.id}
+                    className={cn(
+                      'flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-2 pr-1 text-left text-label',
+                      activeParent === item.id && 'font-medium',
+                    )}
                   >
-                    <CategoryIcon name={item.icon} className="size-3.5" />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                  {item.hidden && (
-                    <EyeOff
-                      className="size-3.5 shrink-0 text-fg-tertiary"
-                      aria-label={t('settings.categories.hiddenBadge')}
-                    />
-                  )}
-                  <span className="text-caption text-fg-tertiary">
-                    {childCount(item) || (item.transactionsCount ?? 0)}
-                  </span>
-                </button>
+                    <span
+                      className="grid size-6 shrink-0 place-items-center rounded-pill"
+                      style={{
+                        backgroundColor: `${item.color}22`,
+                        color: readableOnTint(item.color, { dark: isDark, threshold: 3 }),
+                      }}
+                    >
+                      <CategoryIcon name={item.icon} className="size-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                    <span className="text-caption text-fg-tertiary">
+                      {childCount(item) || (item.transactionsCount ?? 0)}
+                    </span>
+                  </button>
+                  {hiddenToggle(item)}
+                </div>
               </li>
             ))}
           </ul>
@@ -283,6 +331,12 @@ export function SettingsCategoriesPage() {
               </Button>
             )}
           </div>
+
+          {parent?.hidden && (
+            <p className="border-b border-stroke-subtle bg-surface-2/40 px-4 py-2 text-caption text-fg-tertiary">
+              {t('settings.categories.parentHiddenHint')}
+            </p>
+          )}
 
           {rows.length === 0 && (
             <p className="px-4 py-8 text-center text-label text-fg-tertiary">
@@ -314,12 +368,7 @@ export function SettingsCategoriesPage() {
                     {t('records.found', { count: item.transactionsCount ?? 0 })}
                   </p>
                 </div>
-                {item.hidden && (
-                  <EyeOff
-                    className="size-3.5 shrink-0 text-fg-tertiary"
-                    aria-label={t('settings.categories.hiddenBadge')}
-                  />
-                )}
+                {hiddenToggle(item)}
                 <Button
                   variant="ghost"
                   size="sm"
