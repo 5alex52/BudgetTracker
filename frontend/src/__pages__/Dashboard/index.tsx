@@ -214,6 +214,12 @@ export function DashboardPage() {
     [byAccount.data],
   )
 
+  /** Longest bar: every account's bar is scaled against the biggest expense */
+  const largestExpense = useMemo(
+    () => accountExpenses.reduce((max, item) => Math.max(max, item.expense), 0),
+    [accountExpenses],
+  )
+
   const totals = summary.data
   const change = summary.data?.change
 
@@ -382,7 +388,7 @@ export function DashboardPage() {
             {/* 1. Overview — "how did the period go": three KPIs + the balance
                 line. The widest slot, the first thing the eye lands on. */}
             <StageItem as="div" className="lg:col-span-2">
-              <Card>
+              <Card className="h-full">
                 <CardHeader
                   title={t('dashboard.overview')}
                   subtitle={summary.loading ? <SkeletonBlock className="mt-1 h-3 w-28" /> : rangeLabel}
@@ -463,10 +469,10 @@ export function DashboardPage() {
                       points={balanceChart}
                       dashedKey="forecast"
                       ariaLabel={`${t('dashboard.balance')} ${rangeLabel}`}
-                      height={140}
+                      height={180}
                     />
                   ) : balanceSeries.loading ? (
-                    <SkeletonBlock className="mt-4 h-[140px] w-full" />
+                    <SkeletonBlock className="mt-4 h-[180px] w-full" />
                   ) : (
                     <EmptyState
                       size="sm"
@@ -483,7 +489,7 @@ export function DashboardPage() {
             {/* 2. Balance dynamics — the same balance, but as a line over the
                 period with the change badge: the answer to "is it growing?". */}
             <StageItem as="div">
-              <Card>
+              <Card className="h-full">
                 <CardHeader
                   title={t('dashboard.balanceDynamics')}
                   subtitle={t('dashboard.vsPrevious')}
@@ -522,7 +528,7 @@ export function DashboardPage() {
             {/* 3. Period comparison — "better or worse than last month" right
                 after the trend, while the question is still open. */}
             <StageItem as="div" className="lg:col-span-2">
-              <Card>
+              <Card className="h-full">
                 <CardHeader title={t('dashboard.periodComparison')} subtitle={t('dashboard.vsPrevious')} />
                 <div className="mt-3">
                   <SegmentedControl
@@ -560,7 +566,7 @@ export function DashboardPage() {
             {/* 4. Expense structure — after "better or worse" comes "what
                 exactly": shares and the donut. */}
             <StageItem as="div">
-              <Card>
+              <Card className="h-full">
                 <CardHeader title={t('dashboard.expenseStructure')} subtitle={rangeLabel} />
                 {segments.length > 0 ? (
                   <div className="mt-3 flex items-center gap-4">
@@ -612,7 +618,7 @@ export function DashboardPage() {
                 on the grid's own right edge instead of leaving a column empty.
                 The wide slot also gives the cashflow bars room to read. */}
             <StageItem as="div">
-              <Card>
+              <Card className="h-full">
                 <CardHeader
                   title={t('dashboard.cashflowTitle')}
                   subtitle={t('dashboard.vsPrevious')}
@@ -644,10 +650,10 @@ export function DashboardPage() {
                     className="mt-3"
                     points={cashflowPoints}
                     ariaLabel={t('dashboard.cashflowTitle')}
-                    height={120}
+                    height={170}
                   />
                 ) : cashflowSeries.loading ? (
-                  <SkeletonBlock className="mt-3 h-[120px] w-full" />
+                  <SkeletonBlock className="mt-3 h-[170px] w-full" />
                 ) : (
                   <EmptyState
                     size="sm"
@@ -661,16 +667,35 @@ export function DashboardPage() {
             </StageItem>
 
             <StageItem as="div" className="lg:col-span-2">
-              <Card>
+              <Card className="flex h-full flex-col">
                 <CardHeader title={t('dashboard.expenseByAccount')} subtitle={rangeLabel} />
                 {accountExpenses.length > 0 ? (
-                  <ul className="mt-3 space-y-1.5">
-                    {accountExpenses.map((item) => (
-                      <li key={item.account_id} className="flex items-center gap-2 text-caption">
-                        <span className="min-w-0 flex-1 truncate text-fg-secondary">{item.name}</span>
-                        <Amount value={-item.expense} size="xs" tone="negative" />
-                      </li>
-                    ))}
+                  /* A bar per account: the same number the list shows, ranked by
+                     length, so the card fills its slot with the comparison it is
+                     there for instead of empty space under three numbers. */
+                  /* Evenly spread: the card is as tall as the row, and the rows
+                     share that height instead of stacking at the top. */
+                  <ul className="mt-4 flex flex-1 flex-col justify-evenly gap-3">
+                    {accountExpenses.map((item) => {
+                      const share = largestExpense > 0 ? (item.expense / largestExpense) * 100 : 0
+                      return (
+                        <li key={item.account_id} className="flex flex-col gap-1.5">
+                          <div className="flex items-baseline justify-between gap-2 text-caption">
+                            <span className="min-w-0 truncate text-fg-secondary">{item.name}</span>
+                            <Amount value={-item.expense} size="xs" tone="negative" />
+                          </div>
+                          <span
+                            className="h-1.5 w-full overflow-hidden rounded-pill bg-surface-3"
+                            aria-hidden="true"
+                          >
+                            <span
+                              className="block h-full rounded-pill bg-negative"
+                              style={{ width: `${Math.max(share, 2)}%` }}
+                            />
+                          </span>
+                        </li>
+                      )
+                    })}
                   </ul>
                 ) : byAccount.loading ? (
                   <SkeletonRows rows={4} className="mt-3" />
@@ -689,7 +714,7 @@ export function DashboardPage() {
             {/* 7. Spending character — the long read. It closes the page: the
                 blocks above answer the question, this one explains it. */}
             <StageItem as="div" className="lg:col-span-3">
-              <Card>
+              <Card className="h-full">
                 <div className="flex flex-wrap items-start gap-4">
                   <span className="grid size-10 place-items-center rounded-md bg-accent-soft text-accent-on-soft">
                     <Sparkles className="size-5" aria-hidden="true" />
