@@ -1241,6 +1241,7 @@ export function AnalyticsPage() {
           <div className="grid auto-rows-fr grid-cols-1 gap-4 lg:grid-cols-2">
             <ChartCard
               slot="balance-line"
+              className="lg:col-span-2"
               title={t('analytics.tab.balance')}
               subtitle={periodText}
               busy={balanceSeries.loading}
@@ -1261,38 +1262,6 @@ export function AnalyticsPage() {
                   hint={t('analytics.emptyPeriodHint')}
                   role="status"
                 />
-              )}
-            </ChartCard>
-
-            {/* Where the money sits: turnover per account for the same period */}
-            <ChartCard slot="account-shares" title={t('nav.accounts')} subtitle={periodText} busy={accountShares.loading}>
-              {shares.length === 0 ? (
-                accountShares.loading && !accountShares.data ? (
-                  <SkeletonRows rows={5} />
-                ) : (
-                  <EmptyState
-                    size="sm"
-                    icon={Wallet}
-                    title={t('state.empty')}
-                    hint={t('dashboard.emptyAccountHint')}
-                    role="status"
-                  />
-                )
-              ) : (
-                <ul className="space-y-2">
-                  {shares.map((share) => (
-                    <li key={share.account_id} className="flex items-center gap-2 text-caption">
-                      <span
-                        className="size-2 shrink-0 rounded-pill"
-                        style={{ backgroundColor: share.tint }}
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 flex-1 truncate text-fg-secondary">{share.name}</span>
-                      <span className="shrink-0 text-fg-tertiary">{share.transactions_count}</span>
-                      <Amount value={-Math.abs(share.expense)} size="xs" tone="neutral" />
-                    </li>
-                  ))}
-                </ul>
               )}
             </ChartCard>
 
@@ -1611,11 +1580,16 @@ export function AnalyticsPage() {
               )}
             </ChartCard>
 
-            {/* Account activity */}
-            <ChartCard slot="account-activity" title={t('analytics.accountActivity')} subtitle={t('analytics.transactionsByAccount')} busy={accountShares.loading}>
+            {/*
+              Where the money sits and what moved through it: one row per account,
+              the period's turnover (income and expense), and how many records made
+              it. This used to be two cards — "Счета" at the balance charts and
+              "Активность счетов" down here — listing the same accounts twice.
+            */}
+            <ChartCard slot="account-shares" title={t('nav.accounts')} subtitle={periodText} busy={accountShares.loading}>
               {shares.length === 0 ? (
                 accountShares.loading && !accountShares.data ? (
-                  <SkeletonRows rows={4} />
+                  <SkeletonRows rows={5} />
                 ) : (
                   <EmptyState
                     size="sm"
@@ -1626,19 +1600,29 @@ export function AnalyticsPage() {
                   />
                 )
               ) : (
-                <div className="space-y-2">
+                <ul className="space-y-2">
                   {shares.map((share) => (
-                    <div key={share.account_id} className="flex items-center gap-3">
+                    <li key={share.account_id} className="flex items-center gap-3">
                       <span
-                        className="h-2 w-2 rounded-full"
+                        className="size-2 shrink-0 rounded-pill"
                         style={{ backgroundColor: share.tint }}
                         aria-hidden="true"
                       />
-                      <span className="min-w-0 flex-1 truncate text-caption text-fg-secondary">{share.name}</span>
-                      <span className="text-caption text-fg-tertiary">{share.transactions_count}</span>
-                    </div>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-caption text-fg-secondary">{share.name}</span>
+                        <span className="block text-caption text-fg-tertiary">
+                          {t('analytics.transactionsCount', { count: share.transactions_count })}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-baseline gap-2">
+                        {share.income > 0 && (
+                          <Amount value={share.income} signed size="xs" tone="positive" />
+                        )}
+                        <Amount value={-Math.abs(share.expense)} size="xs" tone="neutral" />
+                      </span>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </ChartCard>
 

@@ -11,9 +11,8 @@ import { ServiceIcon, SERVICE_ICONS } from '@/components/icons/service-icons'
 import { AppShell } from '@/components/layout/AppShell'
 import { Amount } from '@/components/data/Amount'
 import { UpcomingCharges } from '@/components/data/UpcomingCharges'
-import { ValueBarChart } from '@/components/charts/charts'
 import { Button } from '@/components/ui/button'
-import { Card, CardHeader } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { EmptyState, SkeletonRows } from '@/components/ui/empty-state'
 import { Dialog, DialogContent } from '@/components/ui/dialogs'
 import { Field, Input } from '@/components/ui/field'
@@ -43,12 +42,6 @@ function formatDate(iso: string, locale: 'ru' | 'en') {
     month: 'short',
     year: 'numeric',
   }).format(new Date(iso))
-}
-
-function formatMonth(month: string, locale: 'ru' | 'en') {
-  return new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', { month: 'short' }).format(
-    new Date(`${month}-01T00:00:00`),
-  )
 }
 
 function toPayload(draft: SubDraft): ServiceSubCreatePayload {
@@ -287,21 +280,12 @@ export function SubscriptionsPage() {
     await serviceSubsApi.collectServiceSubs().catch(() => undefined)
     return serviceSubsApi.listServiceSubs()
   }, [])
-  const summary = useApiQuery(() => serviceSubsApi.getChargesSummary(6), [list.data])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<ServiceSubDto | null>(null)
   const [removing, setRemoving] = useState<ServiceSubDto | null>(null)
   const [busy, setBusy] = useState(false)
 
   const items = useMemo(() => list.data?.items ?? [], [list.data])
-  const chartPoints = useMemo(
-    () =>
-      (summary.data ?? []).map((point) => ({
-        label: formatMonth(point.month, locale),
-        value: point.total,
-      })),
-    [summary.data, locale],
-  )
 
   const refresh = () => {
     list.reload()
@@ -380,14 +364,6 @@ export function SubscriptionsPage() {
 
         {/* Upcoming charges: when the next money leaves, before the list says what */}
         <UpcomingCharges items={items} />
-
-        {/* Charges chart by subscription */}
-        {chartPoints.length > 0 && (
-          <Card className="p-4">
-            <CardHeader title={t('subs.chartTitle')} subtitle={t('subs.chartSubtitle')} />
-            <ValueBarChart className="mt-3" points={chartPoints} ariaLabel={t('subs.chargesSeries')} height={140} />
-          </Card>
-        )}
 
         {/* My subscriptions */}
         {list.error ? (
