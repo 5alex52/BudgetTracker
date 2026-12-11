@@ -131,6 +131,8 @@ export const en: Translations = {
   'dashboard.incomes': 'Income',
   'dashboard.allCategories': 'All categories',
   'dashboard.vsPrevious': 'Compared to the previous period',
+  'dashboard.thisPeriod': 'This period',
+  'dashboard.previousPeriod': 'Previous period',
   'dashboard.customize': 'Customize widget',
   'dashboard.dragWidget': 'Move widget',
   'dashboard.topCategory': 'Top category',

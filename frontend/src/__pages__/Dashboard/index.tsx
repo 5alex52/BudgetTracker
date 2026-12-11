@@ -73,6 +73,41 @@ function AnimatedAmount({
   )
 }
 
+/**
+ * Two lines on "Balance dynamics" need a key: the accent one is the period on
+ * screen, the dashed one is the period before it. The strokes are the same ones
+ * the chart draws, so the swatch is the line, not a recolored dot.
+ */
+function BalanceDynamicsLegend() {
+  const { t } = useI18n()
+  return (
+    <ul className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-fg-tertiary">
+      {(
+        [
+          { key: 'dashboard.thisPeriod', color: 'var(--accent)', dash: undefined, width: 2 },
+          { key: 'dashboard.previousPeriod', color: 'var(--chart-5)', dash: '5 4', width: 2 },
+        ] as const
+      ).map((item) => (
+        <li key={item.key} className="flex items-center gap-1.5">
+          <svg width="16" height="6" aria-hidden="true" className="shrink-0">
+            <line
+              x1="0"
+              y1="3"
+              x2="16"
+              y2="3"
+              stroke={item.color}
+              strokeWidth={item.width}
+              strokeDasharray={item.dash}
+              strokeLinecap="round"
+            />
+          </svg>
+          {t(item.key)}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** Base period boundaries: day, week or month shifted back. */
 function periodBounds(period: 'day' | 'week' | 'month', offset: number) {
   const now = new Date()
@@ -89,6 +124,34 @@ function periodBounds(period: 'day' | 'week' | 'month', offset: number) {
     return { start: toLocalDateISO(monday), end: toLocalDateISO(sunday), month: monday }
   }
   return monthBounds(offset)
+}
+
+/**
+ * The previous period: the one that ends right before this one starts.
+ *
+ * A whole calendar month compares with the previous calendar month (December
+ * with November, not with November 1 — December 1); any other range is shifted
+ * back by its own length, so "last 30 days" compares with the 30 days before it.
+ */
+function previousRange(startISO: string, endISO: string) {
+  const start = new Date(startISO + 'T00:00:00')
+  const end = new Date(endISO + 'T00:00:00')
+  const lastDay = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()
+  const wholeMonth =
+    start.getDate() === 1 &&
+    start.getMonth() === end.getMonth() &&
+    start.getFullYear() === end.getFullYear() &&
+    end.getDate() === lastDay
+  if (wholeMonth) {
+    return {
+      start: toLocalDateISO(new Date(start.getFullYear(), start.getMonth() - 1, 1)),
+      end: toLocalDateISO(new Date(start.getFullYear(), start.getMonth(), 0)),
+    }
+  }
+  const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1)
+  const previousEnd = new Date(start.getTime() - 86_400_000)
+  const previousStart = new Date(previousEnd.getTime() - (days - 1) * 86_400_000)
+  return { start: toLocalDateISO(previousStart), end: toLocalDateISO(previousEnd) }
 }
 
 /** Month boundaries by offset from the current one: 0 — this month, −1 — last. */
@@ -177,19 +240,30 @@ export function DashboardPage() {
     () => (balanceSeries.data ? toBalancePoints(balanceSeries.data, locale) : []),
     [balanceSeries.data, locale],
   )
-  /* The future is not drawn: after today — a dashed flat line at the level of the current balance */
+  /*
+   * Actual up to today, dashed after: the future has no balance of its own, so
+   * the line holds the last known figure instead of guessing. The two segments
+   * share the boundary point, which is what keeps the curve continuous — a
+   * forecast that starts one step later reads as a broken chart.
+   */
   const balanceChart = useMemo(() => {
     const raw = balanceSeries.data?.points ?? []
     if (!raw.length) return []
     const today = toLocalDateISO(new Date())
-    let current: number | null = null
+    let boundary = -1
+    raw.forEach((point, index) => {
+      if (point.date.slice(0, 10) <= today && point.value != null) boundary = index
+    })
+    /* The level the dashed tail holds. A period that lies entirely in the future
+       has no actual day at all: then the whole line is a forecast. */
+    const known = boundary >= 0 ? raw[boundary].value : raw.find((point) => point.value != null)?.value
+    const level = typeof known === 'number' ? known : null
     return raw.map((point, index) => {
-      const past = point.date.slice(0, 10) <= today
-      if (past && point.value != null) current = point.value
+      const actual = boundary >= 0 && index <= boundary
       return {
         label: balancePoints[index]?.label ?? String(index + 1),
-        value: past ? (point.value ?? 0) : null,
-        forecast: past ? null : current,
+        value: actual ? (point.value ?? level) : null,
+        forecast: level === null || index < boundary ? null : level,
       }
     })
   }, [balanceSeries.data, balancePoints])
@@ -287,10 +361,17 @@ export function DashboardPage() {
     }
   }, [segments, totals, cashflowPoints, startDate, endDate, expenseItems])
 
-  /* Period comparison: the same cashflow but for the previous month */
-  const previousBounds = monthBounds(monthOffset - 1)
+  /* Period comparison: the same numbers over the period right before this one */
+  const previousBounds = previousRange(startDate, endDate)
   const previousSeries = useApiQuery(
     () => analyticsApi.getTimeseries({ metric: 'cashflow', groupBy: 'day', startDate: previousBounds.start, endDate: previousBounds.end }),
+    [previousBounds.start, previousBounds.end],
+  )
+  /* The balance curve of the previous period: the dashed line under the
+     current one on "Balance dynamics" — the shape answers "is it growing?"
+     better than the percentage badge alone. */
+  const previousBalanceSeries = useApiQuery(
+    () => analyticsApi.getTimeseries({ metric: 'balance', groupBy: 'day', startDate: previousBounds.start, endDate: previousBounds.end }),
     [previousBounds.start, previousBounds.end],
   )
 
@@ -306,6 +387,25 @@ export function DashboardPage() {
       value: value - (before[index] ?? 0),
     }))
   }, [cashflowPoints, previousSeries.data, comparison, locale])
+
+  /**
+   * Balance dynamics: this period over the previous one, day by day.
+   *
+   * The periods are matched by position, not by date — December 12 sits above
+   * November 12 — so two months of different length still overlay, and the
+   * shorter one simply ends. A day the previous period has no figure for stays
+   * null: the dashed line breaks there instead of dropping to zero.
+   */
+  const balanceDynamics = useMemo(() => {
+    const previous = previousBalanceSeries.data
+      ? toBalancePoints(previousBalanceSeries.data, locale)
+      : []
+    return balancePoints.map((point, index) => ({
+      label: point.label,
+      value: point.value,
+      previous: previous[index]?.value ?? null,
+    }))
+  }, [balancePoints, previousBalanceSeries.data, locale])
 
   return (
     <AppShell onAddRecord={onAddRecord}>
@@ -505,12 +605,26 @@ export function DashboardPage() {
                   <AnimatedAmount value={totalBalance} currency={baseCurrency} size="lg" className="mt-2" />
                 )}
                 {balancePoints.length > 1 ? (
-                  <LineChart
-                    className="mt-2"
-                    points={balancePoints}
-                    ariaLabel={t('dashboard.balanceDynamics')}
-                    height={120}
-                  />
+                  <>
+                    <LineChart
+                      className="mt-2"
+                      points={balanceDynamics}
+                      series={[
+                        /* The fill comes from the chart's own gradient, so the
+                           line has to be the same accent colour as that gradient */
+                        { key: 'value', name: t('dashboard.thisPeriod'), color: 'var(--accent)', area: true },
+                        {
+                          key: 'previous',
+                          name: t('dashboard.previousPeriod'),
+                          color: 'var(--chart-5)',
+                          dash: '5 4',
+                        },
+                      ]}
+                      ariaLabel={t('dashboard.balanceDynamics')}
+                      height={120}
+                    />
+                    <BalanceDynamicsLegend />
+                  </>
                 ) : balanceSeries.loading ? (
                   <SkeletonBlock className="mt-2 h-[120px] w-full" />
                 ) : (

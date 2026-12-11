@@ -115,6 +115,12 @@ utilities; components read the tokens and never hardcode a colour, shadow, radiu
   `CalendarHeatmap`. They are hand-built SVG on `d3-scale` / `d3-shape`; there is no charting library in the
   bundle, so a new chart is a memoized component in that file that reuses the shared padding, scale and tooltip
   helpers. The tooltip measures itself and clamps to the chart frame; hover targets the whole scrollable row.
+- **Two-line charts and the dashed line**: `LineChart` takes `series` for more than one line
+  (`ChartSeries`: `key`, `name`, optional `color`, `dash`, `area`, `width`); `dashedKey` is the short form for
+  one solid line plus a dashed companion (the balance forecast). A dashed line must not be normalised with
+  `pathLength={1}` — the dash pattern is given in pixels, and at `pathLength=1` a `6 4` pattern stretches over
+  the whole path and reads as solid. The solid line also ends on the boundary point the dashed line starts from,
+  otherwise the curve looks broken where history stops.
 - **Forms and dates**: use `components/ui/date-picker.tsx` (`react-day-picker` + the shared `.rdp-glass`
   calendar) for a single date and `components/data/PeriodPicker` for ranges. Never use
   `<input type="date">` — the native widget is inconsistent across browsers and platforms.

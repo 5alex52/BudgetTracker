@@ -78,7 +78,22 @@ export interface SeriesPoint {
  * dropping to zero.
  */
 export type ChartPoint = { label: string } & Record<string, string | number | null>
-export type ChartSeries = { key: string; name: string }
+/**
+ * One line of the line chart. colour, dash and area are optional: without them
+ * the line takes the palette colour of its position and draws solid, which is
+ * what most multi-line charts want. A comparison line (the previous period)
+ * sets a colour and a dash; the primary line of a chart with an area fill sets
+ * area. The fill always takes the chart's color prop.
+ */
+export type ChartSeries = {
+  key: string
+  name: string
+  color?: string
+  dash?: string
+  area?: boolean
+  /** Stroke width in px, 2 by default: a secondary comparison line may sit thinner. */
+  width?: number
+}
 
 /** Income / expense bars by period — as on the dashboard and in analytics. */
 export interface CashflowPoint {
@@ -121,6 +136,7 @@ interface LineSeries {
   name: string
   color: string
   dash?: string
+  width: number
   fill: string
   area: boolean
 }
@@ -517,15 +533,19 @@ function LineChartImpl({
       return series.map((item, index) => ({
         key: item.key,
         name: item.name,
-        color: 'var(--chart-' + ((index % 8) + 1) + ')',
-        fill: 'none',
-        area: false,
+        color: item.color ?? 'var(--chart-' + ((index % 8) + 1) + ')',
+        /* Only the primary line of a chart carries the fill, and it takes the
+           chart's own gradient: a second filled line would hide the first. */
+        fill: item.area ? 'url(#' + gradientId + ')' : 'none',
+        area: Boolean(item.area),
+        dash: item.dash,
+        width: item.width ?? 2,
       }))
     }
     const list: LineSeries[] = [
-      { key: 'value', name: ariaLabel, color, fill: showArea ? 'url(#' + gradientId + ')' : 'none', area: showArea },
+      { key: 'value', name: ariaLabel, color, width: 2, fill: showArea ? 'url(#' + gradientId + ')' : 'none', area: showArea },
     ]
-    if (dashedKey) list.push({ key: dashedKey, name: '', color, dash: '6 4', fill: 'none', area: false })
+    if (dashedKey) list.push({ key: dashedKey, name: '', color, width: 2, dash: '6 4', fill: 'none', area: false })
     return list
   }, [ariaLabel, color, dashedKey, gradientId, series, showArea])
 
@@ -624,24 +644,44 @@ function LineChartImpl({
                       />
                     )}
                     {/* pathLength="1" normalises any path to the same token, so
-                        one dash offset draws a line, a segment or a ring. */}
-                    <motion.path
-                      d={line.d}
-                      data-series-path={spec.key}
-                      fill="none"
-                      stroke={spec.color}
-                      strokeWidth={2}
-                      strokeDasharray={spec.dash}
-                      strokeLinecap="round"
-                      pathLength={1}
-                      initial={reduced || phase !== 'drawing' ? false : { strokeDashoffset: 1 }}
-                      animate={{ strokeDashoffset: 0 }}
-                      transition={
-                        phase === 'drawing'
-                          ? { duration: drawTransition.duration, ease: EASE_DRAW }
-                          : { duration: 0 }
-                      }
-                    />
+                        one dash offset draws a line, a segment or a ring. A
+                        dashed line must not be normalised: the pattern is given
+                        in pixels, and at pathLength=1 a 6/4 dash would stretch
+                        over the whole path and read as a solid line. Such a line
+                        fades in instead of drawing itself. */}
+                    {spec.dash ? (
+                      <motion.path
+                        d={line.d}
+                        data-series-path={spec.key}
+                        fill="none"
+                        stroke={spec.color}
+                        strokeWidth={spec.width}
+                        strokeDasharray={spec.dash}
+                        strokeLinecap="round"
+                        initial={reduced || phase !== 'drawing' ? false : { opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={
+                          phase === 'drawing' ? { duration: GROW, ease: EASE_DRAW } : { duration: 0 }
+                        }
+                      />
+                    ) : (
+                      <motion.path
+                        d={line.d}
+                        data-series-path={spec.key}
+                        fill="none"
+                        stroke={spec.color}
+                        strokeWidth={spec.width}
+                        strokeLinecap="round"
+                        pathLength={1}
+                        initial={reduced || phase !== 'drawing' ? false : { strokeDashoffset: 1 }}
+                        animate={{ strokeDashoffset: 0 }}
+                        transition={
+                          phase === 'drawing'
+                            ? { duration: drawTransition.duration, ease: EASE_DRAW }
+                            : { duration: 0 }
+                        }
+                      />
+                    )}
                   </g>
                 )
               })}
@@ -696,13 +736,22 @@ function LineChartImpl({
               width={width}
               height={height}
               title={String(active.label)}
-              rows={specs.map((spec) => {
+              rows={specs.flatMap((spec) => {
                 const value = points[hover]?.[spec.key]
-                return {
-                  name: series ? spec.name : undefined,
-                  color: spec.color,
-                  value: typeof value === 'number' && Number.isFinite(value) ? number(value, { maximumFractionDigits: 2 }) : '—',
-                }
+                const numeric = typeof value === 'number' && Number.isFinite(value)
+                /* A single-line chart has no second number to show: the dashed
+                   companion (the forecast tail) is an explanation, not its own
+                   reading, so a row without a figure is dropped instead of
+                   printing an em dash. A past day lists the balance, a future
+                   day lists the forecast — never both. */
+                if (!series && !numeric) return []
+                return [
+                  {
+                    name: series ? spec.name : undefined,
+                    color: spec.color,
+                    value: numeric ? number(value, { maximumFractionDigits: 2 }) : '—',
+                  },
+                ]
               })}
             />
           )}

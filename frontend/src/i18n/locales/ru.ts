@@ -136,6 +136,8 @@ export const ru = {
   'dashboard.incomes': 'Доходы',
   'dashboard.allCategories': 'Все категории',
   'dashboard.vsPrevious': 'В сравнении с предыдущим периодом',
+  'dashboard.thisPeriod': 'Текущий период',
+  'dashboard.previousPeriod': 'Прошлый период',
   'dashboard.customize': 'Настроить виджет',
   'dashboard.dragWidget': 'Переместить виджет',
   'dashboard.topCategory': 'Главная категория',
