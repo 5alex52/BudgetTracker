@@ -126,8 +126,10 @@ class TransactionModel(Base):
         nullable=True,
     )
     #: Amount credited to the destination account in its currency; cross-currency
-    #: transfers only. Empty means "convert at the rates", which is what the
-    #: source-only transfers created before this column did.
+    #: transfers only. The service resolves it at the personal rates and stores it
+    #: with the record, so the credit is a fact and not something each reader has
+    #: to re-derive; it stays empty only for same-currency transfers and for the
+    #: source-only rows created before this column existed.
     transfer_amount: Mapped[Optional[float]] = mapped_column(sa.Float, nullable=True)
     #: Bank fee paid for the transfer itself, mirrored from the separate expense
     #: record it produced (that record carries fee_for_transaction_id).

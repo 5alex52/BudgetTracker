@@ -268,6 +268,16 @@ Fetched BYN quotes are converted through the dollar row; a currency the source s
 Each refreshed row records `rate_source` ("myfin.by") and `rate_updated_at`, which the currencies screen
 shows under the table. A manual rate edit clears both, and personal rates never credit the source.
 
+### Cross-currency Transfers
+
+A transfer carries two figures: `amount` debited in the source account's currency and `transfer_amount` credited
+in the destination one. The service resolves the credit at the personal rates and **writes it into the record**
+(`_transfer_credit` in `finance/service.py`), using the client's figure when the bank gave its own rate; a
+same-currency transfer keeps it empty, because there the credit is the debit. Leaving it empty for a real
+conversion made every reader re-derive the number, and the records list — which only had the debit — printed it
+under the destination currency: "100 $ = 100 ₽". The record dialog fills the received amount as the debited one
+is typed ("Курс: 1 USD = 3,03 BYN · можно поправить"); a figure typed by the reader wins and stops the follow.
+
 ### Transfer Fees
 
 A transfer can carry an optional `transfer_fee`. The service does not fold it into the transferred amount:

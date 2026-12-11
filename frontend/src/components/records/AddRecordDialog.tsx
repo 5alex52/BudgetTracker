@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { CalendarClock, Tags } from 'lucide-react'
 import { EASE_OUT, RISE, durations, reducedDurations } from '@/__shared__/motion'
@@ -26,6 +26,12 @@ function parseAmount(value: string): number | null {
   const normalized = value.replace(/\s/g, '').replace(',', '.')
   const parsed = Number(normalized)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+}
+
+/** An exchange rate as the hint reads it: 82,58 · 0,0121 — never 0,0121094. */
+function formatRate(rate: number): string {
+  const digits = rate >= 1 ? 2 : rate >= 0.01 ? 4 : 6
+  return String(Number(rate.toFixed(digits))).replace('.', ',')
 }
 
 /** Form date and time → ISO without a timezone (the server stores "naive" time). */
@@ -120,6 +126,7 @@ export function AddRecordDialog({
   const reduced = Boolean(useReducedMotion())
 
   const accounts = useFinanceStore((state) => state.accounts)
+  const rates = useFinanceStore((state) => state.rates)
   const categories = useFinanceStore((state) => state.categories)
   const tags = useFinanceStore((state) => state.tags)
   const createTemplate = useFinanceStore((state) => state.createTemplate)
@@ -142,6 +149,13 @@ export function AddRecordDialog({
   const [makeTemplate, setMakeTemplate] = useState(false)
   const [touched, setTouched] = useState(false)
   const [pending, setPending] = useState(false)
+  /* "Received on account" follows the amount until the reader types a figure of
+     their own — banks give their own rate, so the conversion is a default, not a
+     rule. */
+  const [toAmountEdited, setToAmountEdited] = useState(false)
+  /* The amount that seeded the received figure. An edit opens with the figure
+     the record carries; it is only recalculated once the amount itself moves. */
+  const seededFor = useRef<string | null>(null)
 
   const isTransfer = type === 'transfer'
 
@@ -196,6 +210,10 @@ export function AddRecordDialog({
       setAccountId(record.accountId)
       setToAccountId(record.transferAccountId ?? '')
       setToAmount(record.transferAmount != null ? String(record.transferAmount).replace('.', ',') : '')
+      /* An edit opens with the figure the record carries: no conversion runs
+         until the amount itself changes. */
+      setToAmountEdited(false)
+      seededFor.current = String(Math.abs(record.amount)).replace('.', ',')
       setFee(record.transferFee != null ? String(record.transferFee).replace('.', ',') : '')
       setCategoryId(String(record.categoryId))
       setNote(record.note ?? '')
@@ -216,6 +234,8 @@ export function AddRecordDialog({
     setAccountId(prefillAccount?.id ?? formAccounts[0]?.id ?? '')
     setToAccountId('')
     setToAmount('')
+    setToAmountEdited(false)
+    seededFor.current = null
     setFee('')
     setCategoryId('')
     setNote('')
@@ -252,6 +272,32 @@ export function AddRecordDialog({
   const toAccountInvalid = touched && isTransfer && (!toAccountId || toAccountId === accountId)
   /* Cross-currency transfers need the second figure: what actually arrives */
   const crossCurrency = Boolean(isTransfer && toAccount && toAccount.currency !== currency)
+
+  /* The rate the conversion uses: the store keeps "units of this currency per
+     one base unit", so a pair converts as amount × rate(to) / rate(from). */
+  const conversionRate = useMemo(() => {
+    if (!crossCurrency || !toAccount) return null
+    const from = rates.find((item) => item.code === currency)?.rate
+    const to = rates.find((item) => item.code === toAccount.currency)?.rate
+    if (!from || !to || from <= 0 || to <= 0) return null
+    return to / from
+  }, [crossCurrency, toAccount, rates, currency])
+
+  /* The credit is filled in as the amount is typed — the whole point of the
+     field is to show what arrives, not to make the reader open a rate table.
+     A figure the reader typed wins and stops the follow. */
+  useEffect(() => {
+    if (!open || !crossCurrency || conversionRate === null || toAmountEdited) return
+    /* An opened record already shows its own credit: the follow starts when the
+       amount moves, not on the first render. */
+    if (seededFor.current === amount) return
+    seededFor.current = amount
+    setToAmount(
+      amountValue === null ? '' : String(Number((amountValue * conversionRate).toFixed(2))).replace('.', ','),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, crossCurrency, conversionRate, amountValue, toAmountEdited])
+
   const toAmountValue = toAmount.trim() ? parseAmount(toAmount) : null
   const toAmountInvalid = touched && toAmount.trim() !== '' && toAmountValue === null
   /* Optional: what the bank took for the transfer itself. It is not part of the
@@ -428,7 +474,10 @@ export function AddRecordDialog({
               <FilterSelect
                 ariaLabel={isTransfer ? t('recordForm.fromAccount') : t('recordForm.account')}
                 value={accountId}
-                onValueChange={setAccountId}
+                onValueChange={(value) => {
+                  setAccountId(value)
+                  setToAmountEdited(false)
+                }}
                 options={formAccounts.map((item) => ({
                   value: item.id,
                   label: `${item.name} · ${item.currency}`,
@@ -453,7 +502,10 @@ export function AddRecordDialog({
                 <FilterSelect
                   ariaLabel={t('recordForm.toAccount')}
                   value={toAccountId}
-                  onValueChange={setToAccountId}
+                  onValueChange={(value) => {
+                    setToAccountId(value)
+                    setToAmountEdited(false)
+                  }}
                   options={formAccounts
                     .filter((item) => item.id !== accountId)
                     .map((item) => ({
@@ -469,11 +521,23 @@ export function AddRecordDialog({
               <Field
                 label={`${t('recordForm.transferAmountTo')} (${toAccount.currency})`}
                 error={toAmountInvalid ? t('recordForm.amountInvalid') : undefined}
-                hint={t('recordForm.transferAmountAuto')}
+                hint={
+                  conversionRate === null
+                    ? t('recordForm.transferAmountAuto')
+                    : t('recordForm.transferRateHint', {
+                        from: currency,
+                        to: toAccount.currency,
+                        rate: formatRate(conversionRate),
+                      })
+                }
               >
                 <Input
                   value={toAmount}
-                  onChange={(event) => setToAmount(event.target.value)}
+                  onChange={(event) => {
+                    setToAmount(event.target.value)
+                    /* A figure of their own: the bank's rate, not ours */
+                    setToAmountEdited(true)
+                  }}
                   onBlur={() => setTouched(true)}
                   inputMode="decimal"
                   placeholder="0,00"

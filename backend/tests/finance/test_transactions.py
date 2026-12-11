@@ -347,6 +347,47 @@ async def test_cross_currency_transfer_credits_entered_received_amount(account, 
 
 
 @pytest.mark.asyncio
+async def test_cross_currency_transfer_converts_and_stores_the_credit(account, user, currencies, session_maker):
+    """No received amount from the client: the credit is converted and stored.
+
+    It used to stay empty — "convert it later" — and the list, which only had the
+    debited figure, printed it under the destination currency: 100 $ = 100 EUR.
+    The credit is part of the record now, and a later edit of the amount follows
+    the same conversion.
+    """
+    euro_account = await AccountService.create_for_user(
+        schema=AccountCreate(name="Euro card", type=AccountType.CASH, currency_id="EUR", balance=0.0),
+        user_id=user.id,
+        session_maker=session_maker,
+    )
+
+    transfer = await create_transaction(
+        session_maker,
+        user.id,
+        account_id=account.id,
+        category_id=None,
+        amount=100.0,
+        type=TransactionType.TRANSFER,
+        transfer_account_id=euro_account.id,
+    )
+
+    # 100 USD at 1.0 lands as 90.91 EUR at 1.1
+    assert transfer.transfer_amount == 90.91
+    target = await AccountService.get_by_user(euro_account.id, user.id, session_maker=session_maker)
+    assert target.balance == 90.91
+
+    updated = await TransactionService.update_for_user(
+        transaction_id=transfer.id,
+        schema=TransactionUpdate(amount=200.0),
+        user_id=user.id,
+        session_maker=session_maker,
+    )
+    assert updated.transfer_amount == 181.82
+    target = await AccountService.get_by_user(euro_account.id, user.id, session_maker=session_maker)
+    assert target.balance == 181.82
+
+
+@pytest.mark.asyncio
 async def test_update_transfer_amount_moves_both_balances(account, second_account, user, session_maker):
     transfer = await create_transaction(
         session_maker,

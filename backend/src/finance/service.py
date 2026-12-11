@@ -1386,6 +1386,24 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                 # Same currency: the credited amount is the debited one, no
                 # second figure to store.
                 payload["transfer_amount"] = None
+
+            source_rate = await _effective_currency_rate(session, user_id, currency.code)
+            transfer_rate = (
+                await _effective_currency_rate(session, user_id, transfer_account.currency_id)
+                if transfer_account is not None
+                else None
+            )
+            if transfer_account is not None and transfer_account.currency_id != account.currency_id:
+                # The credit is resolved here and stored with the record. A null
+                # "convert it later" figure made every reader re-derive it, and
+                # the list — which only had the debited number — showed it under
+                # the destination currency: "100 $ = 100 ₽".
+                payload["transfer_amount"] = _transfer_credit(
+                    schema.amount,
+                    payload["transfer_amount"],
+                    source_rate,
+                    transfer_rate or 1.0,
+                )
             # A fee only exists on a transfer, and only when it is actually charged
             requested_fee = payload.get("transfer_fee")
             payload["transfer_fee"] = None
@@ -1401,7 +1419,7 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
             if tag_ids:
                 await attach_tags(session, transaction.id, tag_ids)
 
-            transaction_rate = await _effective_currency_rate(session, user_id, currency.code)
+            transaction_rate = source_rate
             account.balance = round(
                 account.balance
                 + _converted_delta(
@@ -1419,7 +1437,7 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                         schema.amount,
                         payload["transfer_amount"],
                         transaction_rate,
-                        await _effective_currency_rate(session, user_id, transfer_account.currency_id),
+                        transfer_rate or 1.0,
                     ),
                     2,
                 )
@@ -1514,14 +1532,38 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                 update_data["transfer_account_id"] = transfer_account.id
                 if transfer_account.currency_id == account.currency_id:
                     update_data["transfer_amount"] = None
-                else:
-                    update_data["transfer_amount"] = update_data.get("transfer_amount", transaction.transfer_amount)
+                # Cross-currency: the client's explicit figure stays, an empty one
+                # is resolved below, once the new rates and accounts are known.
             else:
                 _validate_category_type(category, new_type)
                 transfer_account = None
                 update_data["transfer_account_id"] = None
                 update_data["transfer_amount"] = None
             new_currency_rate = await _effective_currency_rate(session, user_id, new_currency.code)
+            transfer_rate = (
+                await _effective_currency_rate(session, user_id, transfer_account.currency_id)
+                if transfer_account is not None
+                else None
+            )
+            if transfer_account is not None and transfer_account.currency_id != account.currency_id:
+                # Same rule as on create: the credit is resolved and stored, so
+                # the record carries both figures instead of one plus a guess.
+                provided = update_data.get("transfer_amount")
+                money_changed = (
+                    new_amount != transaction.amount
+                    or new_currency.code != transaction.currency_id
+                    or account.id != transaction.account_id
+                    or transfer_account.id != transaction.transfer_account_id
+                )
+                if provided is not None:
+                    credit = provided
+                elif money_changed or transaction.transfer_amount is None:
+                    credit = _transfer_credit(new_amount, None, new_currency_rate, transfer_rate or 1.0)
+                else:
+                    # Nothing money-related moved: keep the stored credit, so a
+                    # refreshed catalog rate cannot silently rewrite an old one.
+                    credit = transaction.transfer_amount
+                update_data["transfer_amount"] = credit
             new_delta = _converted_delta(
                 new_type,
                 new_amount,
@@ -1540,7 +1582,7 @@ class TransactionService(BaseService[TransactionModel, TransactionCreate, Transa
                         new_amount,
                         update_data.get("transfer_amount"),
                         new_currency_rate,
-                        await _effective_currency_rate(session, user_id, transfer_account.currency_id),
+                        transfer_rate or 1.0,
                     ),
                     2,
                 )

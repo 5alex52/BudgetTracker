@@ -461,6 +461,7 @@ export const en: Translations = {
   'recordForm.transferAmountFrom': 'Debited from account',
   'recordForm.transferAmountTo': 'Received on account',
   'recordForm.transferAmountAuto': 'Leave empty to convert at the current rate',
+  'recordForm.transferRateHint': 'Rate: 1 {from} = {rate} {to} · editable',
   'recordForm.transferFee': 'Fee',
   'recordForm.transferFeeHint': 'Optional: written off as a separate record under "Fees, commissions"',
   'recordForm.templatePlaceholder': 'Choose a template',

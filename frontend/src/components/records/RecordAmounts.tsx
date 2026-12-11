@@ -23,6 +23,17 @@ export function RecordAmounts({
   size?: 'xs' | 'sm' | 'md'
   className?: string
 }) {
+  /* What arrived. A same-currency transfer credits exactly what it debited, so
+     the debit doubles as the credit; a cross-currency one carries its own figure
+     (the server resolves and stores it). Without that figure the credit is
+     unknown — printing the debited number under the destination currency is how
+     "100 $ = 100 ₽" appeared. */
+  const credit =
+    item.type !== 'transfer'
+      ? null
+      : (item.transferAmount ??
+        (item.transferCurrency && item.transferCurrency !== item.currency ? null : Math.abs(item.amount)))
+
   const original =
     item.serviceSubAmount != null &&
     item.serviceSubCurrency &&
@@ -42,13 +53,15 @@ export function RecordAmounts({
       {item.type === 'transfer' ? (
         <>
           <Amount value={item.amount} currency={item.currency} size={size} />
-          <Amount
-            value={item.transferAmount ?? Math.abs(item.amount)}
-            currency={item.transferCurrency ?? item.currency}
-            size={size}
-            tone="positive"
-            signed
-          />
+          {credit !== null && (
+            <Amount
+              value={credit}
+              currency={item.transferCurrency ?? item.currency}
+              size={size}
+              tone="positive"
+              signed
+            />
+          )}
         </>
       ) : (
         <Amount value={item.amount} currency={item.currency} size={size} />
