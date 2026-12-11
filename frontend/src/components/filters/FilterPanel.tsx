@@ -1,4 +1,4 @@
-import { Children, isValidElement, useMemo, useState, type ReactNode } from 'react'
+import { Children, isValidElement, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ChevronDown } from 'lucide-react'
 import { useI18n } from '@/i18n'
@@ -6,8 +6,8 @@ import { cn } from '@/__shared__/utils/cn'
 import { useFinanceStore } from '@/store/finance'
 import type { TransactionTypeValue } from '@/api/types'
 import { Checkbox } from '@/components/ui/toggles'
-import { Slider } from '@/components/ui/toggles'
 import { Button } from '@/components/ui/button'
+import { AmountRangeFilter } from '@/components/filters/AmountRangeFilter'
 import { FilterSelect } from '@/components/ui/overlays'
 import { CategoryIcon } from '@/__shared__/utils/category-icon'
 import { visibleCategories } from '@/__shared__/utils/categories'
@@ -54,11 +54,9 @@ export function FilterPanel({
   const accounts = useFinanceStore((state) => state.accounts)
   const categories = useFinanceStore((state) => state.categories)
   const tags = useFinanceStore((state) => state.tags)
-  const baseCurrency = useFinanceStore((state) => state.baseCurrency)
   const currencyCodes = useFinanceStore((state) => state.currencyCodes)
   const [currency, setCurrency] = useState('all')
   const [recordType, setRecordType] = useState('all')
-  const [range, setRange] = useState<[number, number]>([0, 5000])
 
   /* Accounts that no longer take part in the usual flow — excluded from statistics
      and archived ones — stay selectable (their records are still there) but are
@@ -119,7 +117,6 @@ export function FilterPanel({
   const reset = () => {
     setCurrency('all')
     setRecordType('all')
-    setRange([0, 5000])
     onChange(EMPTY_FILTERS)
     onReset?.()
   }
@@ -254,29 +251,13 @@ export function FilterPanel({
       id: 'amount',
       title: t('filters.amountRange'),
       content: (
-        <div className="px-2 pt-1">
-          <Slider
-            value={[range[0], range[1]]}
-            onValueChange={(next) => {
-              const start = next[0] ?? 0
-              const end = next[1] ?? 5000
-              setRange([start, end])
-              onChange({
-                ...value,
-                amountMin: start > 0 ? start : undefined,
-                amountMax: end < 5000 ? end : undefined,
-              })
-            }}
-            min={0}
-            max={5000}
-            step={50}
-            showValues
-            aria-label={t('filters.amountRange')}
-          />
-          <p className="mt-2 text-caption text-fg-tertiary">
-            {t('filters.amountAbsolute')} · {baseCurrency}
-          </p>
-        </div>
+        <AmountRangeFilter
+          min={value.amountMin}
+          max={value.amountMax}
+          /* Narrowed to one currency — the fields can say which one they are in */
+          currency={value.currencies.length === 1 ? value.currencies[0] : undefined}
+          onChange={(amountMin, amountMax) => onChange({ ...value, amountMin, amountMax })}
+        />
       ),
     },
   ]
@@ -341,16 +322,31 @@ function FilterGroup({
 }) {
   const [open, setOpen] = useState(defaultOpen)
   const reduced = useReducedMotion()
+  const groupRef = useRef<HTMLDivElement>(null)
+
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    if (!next) return
+    /* The body is still collapsed at this instant, so the group has to be
+       measured after it unfolds: a group at the bottom of the panel would
+       otherwise open half under the fold — header visible, controls gone. */
+    const wait = duration(reduced ? 'overlayIn' : 'base', Boolean(reduced)) * 1000
+    window.setTimeout(
+      () => groupRef.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' }),
+      wait,
+    )
+  }
 
   /* One wrapper per direct child that is not the "empty" caption: a group with
      no options renders its paragraph in place, it does not cascade. */
   const rows = Children.toArray(children).filter(isValidElement)
 
   return (
-    <div className="border-t border-stroke-subtle pt-3 first-of-type:border-0 first-of-type:pt-0">
+    <div ref={groupRef} className="border-t border-stroke-subtle pt-3 first-of-type:border-0 first-of-type:pt-0">
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={toggle}
         aria-expanded={open}
         /* The header is a full-width button: it confirms the hover and the
            press, and the negative margin keeps the tinted hit area from

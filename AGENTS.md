@@ -289,6 +289,14 @@ timezone and stay open for one day. A chat id of 0 or -1 is a seed/test placehol
 are treated as "Telegram not connected", and a push subscription that answers 401/403 (stale VAPID keys) is
 deleted instead of being retried forever. `service_sub_reminders` is the per-(subscription, due date) dedup log.
 
+### Amount Filter
+
+The records filter compares `transactions.amount` — the figure in the **account's currency**, not in the
+base one — so "100…500" means 100–500 in each record's own currency unless the currency filter narrows it to
+one. `components/filters/AmountRangeFilter.tsx` is the control: two typed bounds (an empty field means "no
+limit on this side") that commit once the typing pauses. There is no slider: a fixed 0…5000 track showed no
+numbers of its own and pushed every real amount into its first centimetre.
+
 ### Caching
 
 - **Categories**: Redis, TTL 600 s, invalidated on every category or record change. Key pattern
