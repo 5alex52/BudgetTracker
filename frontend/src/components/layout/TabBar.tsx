@@ -53,7 +53,7 @@ export function TabBar() {
             <>
               <TabIndicator
                 active={isActive}
-                className="absolute inset-x-1 inset-y-1.5 rounded-md bg-accent/12"
+                className="absolute inset-x-1 inset-y-1.5 rounded-md bg-accent-soft"
               />
               <item.icon className="relative size-5" aria-hidden="true" />
               <span className="relative max-w-full truncate px-0.5">{t(item.labelKey)}</span>

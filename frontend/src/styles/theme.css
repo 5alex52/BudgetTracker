@@ -18,6 +18,9 @@
   --surface-2: #f1f5f4;
   --surface-3: #e7edeb;
   --surface-inset: #eaf0ee;
+  /* Wash behind a hovered navigation item. An ink alpha, not a surface: on
+     glass the hover has to read against whatever sits behind it. */
+  --surface-hover: rgba(14, 21, 19, 0.05);
 
   /* text */
   --text-primary: #0e1513;
@@ -83,6 +86,7 @@
   --surface-2: #202725;
   --surface-3: #2a322f;
   --surface-inset: #151a19;
+  --surface-hover: rgba(242, 245, 244, 0.06);
 
   --text-primary: #f2f5f4;
   --text-secondary: #a8b3af;
@@ -276,7 +280,9 @@
   --container-max: 1360px;
   --nav-h: 56px;
   --topbar-h: 52px;
-  --rail-w: 76px;
+  /* Wide enough for the longest label ("Автоправила", "Subscriptions" — 75px at
+     12px) on one line: the rail is an icon rail, not a guessing game. */
+  --rail-w: 96px;
   --tabbar-h: 64px;
   --sidebar-w: 272px;
   --sidebar-gap: 20px;

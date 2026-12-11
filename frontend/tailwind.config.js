@@ -17,6 +17,10 @@ export default {
           2: 'var(--surface-2)',
           3: 'var(--surface-3)',
           inset: 'var(--surface-inset)',
+          /* The hover wash carries its alpha in the token: Tailwind can only
+             apply an `/NN` modifier to a colour with an `<alpha-value>` hook,
+             and a plain `var()` string generates no class at all. */
+          hover: 'var(--surface-hover)',
         },
         fg: {
           primary: 'var(--text-primary)',

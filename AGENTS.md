@@ -115,6 +115,12 @@ utilities; components read the tokens and never hardcode a colour, shadow, radiu
   `CalendarHeatmap`. They are hand-built SVG on `d3-scale` / `d3-shape`; there is no charting library in the
   bundle, so a new chart is a memoized component in that file that reuses the shared padding, scale and tooltip
   helpers. The tooltip measures itself and clamps to the chart frame; hover targets the whole scrollable row.
+- **Tints carry their alpha in the token**: an opacity modifier on a token colour
+  (`bg-accent/12`, `bg-surface-1/85`, `text-fg-tertiary/70`) generates **no CSS at all** — Tailwind only
+  applies `/NN` to a colour with an `<alpha-value>` hook, and every token here is a plain `var(--x)`
+  string. The class looks right in the source and paints nothing, which is how the rail lost its active
+  plate. Use a token that has the alpha baked in (`bg-accent-soft`, `bg-surface-hover`) or add one to
+  `theme.css`; do not reach for `/NN`.
 - **Two-line charts and the dashed line**: `LineChart` takes `series` for more than one line
   (`ChartSeries`: `key`, `name`, optional `color`, `dash`, `area`, `width`); `dashedKey` is the short form for
   one solid line plus a dashed companion (the balance forecast). A dashed line must not be normalised with
